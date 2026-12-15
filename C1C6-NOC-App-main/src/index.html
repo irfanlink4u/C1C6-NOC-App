@@ -1,0 +1,792 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>C1 and C6 power NOC</title>
+<meta name="claude:search" content="A network operations dashboard for daily monitoring of commercial power failure and site down alarms across telecom grids. Shows grid-wise outage counts, a map of every grid area with alarmed sites, a prioritised field action queue, battery backup risk and lithium-ion battery performance. Deep green header with coloured KPI cards, tables and an interactive site map; daily alarm exports can be uploaded to refresh it.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f4f6f4,#0e1513);--card:light-dark(#fff,#16201d);--ink:light-dark(#14201c,#e6eee9);--mut:light-dark(#5b6b65,#9aaba4);--line:light-dark(#dde4e0,#26332e);--g:#00463c;--g2:#00a651;--lime:#e6f5c8;--coral:#ff6f59;--amber:#f59e0b}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Inter Tight",Inter,sans-serif;margin:0;line-height:1.1}
+h2{font-size:20px;margin-bottom:10px}h3{font-size:15px}
+.wrap{max-width:1400px;margin:0 auto;padding:0 16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px}
+.mut{color:var(--mut);font-size:13px}
+button,select,input{font:inherit;font-size:15px;color:inherit}
+button{cursor:pointer;border-radius:8px;border:1px solid var(--line);background:var(--card);padding:8px 12px;min-height:40px}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--g2);outline-offset:1px}
+pre,.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:13.5px}
+th{text-align:left;font-weight:600;color:var(--mut);font-size:12.5px;padding:7px 8px;border-bottom:2px solid var(--line);white-space:nowrap;position:sticky;top:0;background:var(--card)}
+td{padding:6px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
+tr.click{cursor:pointer}tr.click:hover td{background:light-dark(#f0f7f2,#1b2a25)}
+.pill{display:inline-block;padding:2px 8px;border-radius:99px;font-size:12px;font-weight:600;color:#fff;white-space:nowrap}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mut)}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<style>
+header{background:var(--g);color:#fff;padding:16px 0 0}
+header .top{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end;justify-content:space-between}
+header h1{font-size:clamp(24px,3.4vw,36px)}
+header .sub{color:var(--lime);font-size:14px;margin-top:4px}
+header .acts{display:flex;gap:8px;flex-wrap:wrap}
+header button{background:rgba(255,255,255,.1);border-color:rgba(255,255,255,.3);color:#fff}
+header button.pri{background:var(--lime);color:var(--g);border-color:var(--lime);font-weight:600}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:16px 0 0;padding-bottom:16px}
+.kpi{border-radius:10px;padding:12px 14px;color:#fff;cursor:pointer;border:0;text-align:left;min-height:0}
+.kpi b{display:block;font:700 30px/1.05 "Inter Tight",sans-serif}
+.kpi span{font-size:13px;opacity:.95}
+.kpi small{display:block;font-size:12px;opacity:.85;margin-top:2px}
+nav{background:var(--g);border-top:1px solid rgba(255,255,255,.15)}
+nav .wrap{display:flex;gap:2px;overflow-x:auto}
+nav a{color:#cfe3da;text-decoration:none;padding:11px 14px;white-space:nowrap;font-weight:500;border-bottom:3px solid transparent}
+nav a.on{color:#fff;border-bottom-color:var(--lime)}
+.filters{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line)}
+.filters .wrap{display:flex;flex-wrap:wrap;gap:8px;padding-block:10px;align-items:center}
+.filters select,.filters input{padding:7px 10px;border-radius:8px;border:1px solid var(--line);background:var(--card);min-height:40px}
+.filters input{width:150px}
+</style>
+<header>
+ <div class="wrap">
+  <div class="top">
+   <div>
+    <h1>Central-1 &amp; Central-6 power NOC</h1>
+    <div class="sub" id="asof">Loading alarm snapshot…</div>
+   </div>
+   <div class="acts">
+    <button class="pri" id="bReport">Copy shift report</button>
+    <button id="bUpload">Upload hourly alarms</button>
+   </div>
+  </div>
+  <div class="kpis" id="kpis"></div>
+ </div>
+</header>
+<nav><div class="wrap" id="tabs"></div></nav>
+<div class="filters"><div class="wrap">
+ <select id="fSub" aria-label="Sub-region"></select>
+ <select id="fGrid" aria-label="Grid"></select>
+ <select id="fDist" aria-label="District"></select>
+ <select id="fCls" aria-label="Site class"></select>
+ <select id="fOmo" aria-label="Ownership"><option value="">All ownership</option><option value="own">CMPak own sites</option><option value="omo">OMO / tower-co hosted</option></select>
+ <select id="fCo" aria-label="Cluster owner"></select>
+ <select id="fDg" aria-label="DG"><option value="">DG + Non-DG</option><option value="dg">DG sites</option><option value="nondg">Non-DG sites</option></select>
+ <input id="fQ" type="search" placeholder="Site ID…" aria-label="Search site">
+ <button id="fReset">Reset</button>
+ <span class="mut" id="fInfo"></span>
+</div></div>
+
+<main class="wrap" style="padding-block:16px 40px">
+
+<style>
+.view{display:none}.view.on{display:block}
+.ov{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:14px}
+@media(max-width:980px){.ov{grid-template-columns:minmax(0,1fr)}}
+.mapbox{position:relative;height:clamp(380px,58vh,640px);border-radius:10px;overflow:hidden;background:light-dark(#eaf1ec,#111b18);border:1px solid var(--line);touch-action:none}
+.mapbox svg{width:100%;height:100%;display:block;cursor:grab}
+.mapctl{position:absolute;right:10px;top:10px;display:flex;flex-direction:column;gap:6px}
+.mapctl button{width:40px;padding:0;font-size:20px;background:var(--card)}
+.legend{position:absolute;left:10px;bottom:10px;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:8px 10px;font-size:12px;display:flex;flex-direction:column;gap:3px;max-width:60%}
+.legend label{display:flex;gap:6px;align-items:center;cursor:pointer}
+.dot{width:10px;height:10px;border-radius:50%;display:inline-block;flex:none}
+#tip{position:fixed;pointer-events:none;background:#0b1512;color:#fff;font-size:12.5px;padding:8px 10px;border-radius:8px;max-width:300px;z-index:20;display:none;line-height:1.4}
+.side{display:flex;flex-direction:column;gap:14px}
+.bars .row{display:grid;grid-template-columns:9em minmax(0,1fr) 3em;gap:8px;align-items:center;font-size:13px;margin:5px 0}
+.bars .bar{height:14px;border-radius:4px;background:var(--line);overflow:hidden}
+.bars .bar i{display:block;height:100%}
+.bars .row b{text-align:right;font-variant-numeric:tabular-nums}
+.hm td.n{font-weight:600}
+.detail{margin-top:12px}
+.dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:6px 16px;font-size:13.5px}
+.dl div span{display:block;color:var(--mut);font-size:12px}
+</style>
+<section class="view" id="v-overview">
+ <div class="ov">
+  <div>
+   <div class="mapbox" id="map"></div>
+   <div class="mut" style="margin:6px 2px">Toggle <b>Grid</b> / <b>Cluster owner</b> top-left to outline by CO. Red/orange dots = RIF &amp; site-down alarms; dashed red rings = sites predicted to go down if power is not restored. Click a polygon to filter.</div>
+   <div class="card detail" id="siteCard"><span class="mut">Click any alarmed site on the map or in a table to see its details, contacts and recommended action.</span></div>
+  </div>
+  <div class="side">
+   <div class="card"><h3 style="margin-bottom:8px">Alarm state now</h3><div class="bars" id="stateBars"></div></div>
+   <div class="card"><h3 style="margin-bottom:4px">Hourly trend</h3><div class="mut" id="trNote" style="margin-bottom:6px"></div><svg id="trend" style="width:100%;height:150px;display:block"></svg></div>
+   <div class="card"><h3 style="margin-bottom:8px">Top 8 field actions</h3><div id="topAct"></div><button style="margin-top:8px" data-go="actions">Open full action queue</button></div>
+  </div>
+ </div>
+ <div class="card" style="margin-top:14px">
+  <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:center"><h2>Grid-wise daily view</h2><button data-exp="grid">Export CSV</button></div>
+  <div class="scroll"><table class="hm" id="gridTbl"></table></div>
+  <p class="mut">Cell shading increases with the share of the grid's sites affected. Click a grid row to filter the whole NOC to that grid.</p>
+ </div>
+</section>
+
+<style>
+.gcards{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px}
+.gc{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px;cursor:pointer}
+.gc:hover{border-color:var(--g2)}
+.gc svg{width:100%;height:180px;display:block;background:light-dark(#eef4f0,#111b18);border-radius:6px}
+.gc .st{display:flex;gap:10px;flex-wrap:wrap;font-size:12.5px;margin-top:6px}
+.gc .st b{font-size:15px}
+</style>
+<section class="view" id="v-areas">
+ <h2>Area map of every grid</h2>
+ <p class="mut" style="margin-top:-4px">Each panel draws the grid's own footprint (outline around its on-air sites) with every alarmed site in place. Click a panel to open it on the main map.</p>
+ <div class="gcards" id="gcards"></div>
+</section>
+
+<style>
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}
+.chips button{min-height:36px;padding:5px 10px;font-size:13px}
+.chips button.on{background:var(--g);color:#fff;border-color:var(--g)}
+.tblbar{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px}
+.tall{max-height:70vh;overflow:auto}
+</style>
+<section class="view" id="v-actions">
+ <div class="card">
+  <div class="tblbar"><div><h2 style="margin:0">Field action queue</h2><div class="mut">Ranked by state, minutes of backup left, dependent sites and revenue class. P1 = act now.</div></div><button data-exp="actions">Export CSV</button></div>
+  <div class="chips" id="actChips"></div>
+  <div class="tall"><table class="stack" id="actTbl"></table></div>
+ </div>
+</section>
+
+<style>
+.kstrip{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin-bottom:14px}
+.kstrip div{border-radius:10px;padding:10px 14px;color:#fff}
+.kstrip b{display:block;font:700 28px/1.05 "Inter Tight",sans-serif}
+.kstrip span{font-size:13px}
+.pair .row{display:grid;grid-template-columns:5.5em minmax(0,1fr);gap:8px;align-items:center;margin:7px 0;font-size:13px}
+.pair .bl{display:flex;flex-direction:column;gap:3px}
+.pair .ln{display:flex;align-items:center;gap:6px}
+.pair .ln i{display:block;height:13px;border-radius:3px;min-width:2px}
+.prob{display:inline-block;width:70px;height:8px;border-radius:4px;background:var(--line);vertical-align:middle;margin-right:6px;overflow:hidden}
+.prob i{display:block;height:100%}
+</style>
+<section class="view" id="v-co">
+ <div class="kstrip" id="coK"></div>
+ <div class="card">
+  <div class="tblbar"><div><h2 style="margin:0">Grid-wise RIF, CP alarms and site down</h2><div class="mut">RIF bar (no rectifier input) split into Non-DG (orange) and DG (blue) sites; red bar is sites down (dark = down after RIF).</div></div><button data-exp="gridcp">Export CSV</button></div>
+  <div class="pair" id="gridPair"></div>
+ </div>
+ <div class="card" style="margin-top:14px">
+  <div class="tblbar"><div><h2 style="margin:0">Cluster Owner view — Non-DG vs DG</h2><div class="mut">Click a CO to filter the whole NOC to that cluster.</div></div><button data-exp="co">Export CSV</button></div>
+  <div class="tall scroll"><table class="hm" id="coTbl"></table></div>
+ </div>
+</section>
+
+<section class="view" id="v-predict">
+ <div class="kstrip" id="prK"></div>
+ <div class="card">
+  <div class="tblbar"><div><h2 style="margin:0">Which sites will go down next</h2><div class="mut" id="prNote"></div></div><button data-exp="pred">Export CSV</button></div>
+  <div class="chips" id="prChips"></div>
+  <div class="tall"><table class="stack" id="prTbl"></table></div>
+ </div>
+ <div class="ov" style="grid-template-columns:minmax(0,1fr) minmax(0,1fr);margin-top:14px">
+  <div class="card"><h3 style="margin-bottom:8px">What the model has learned — no-backup rate by battery group</h3><div class="scroll"><table id="prGrp"></table></div></div>
+  <div class="card"><h3 style="margin-bottom:8px">How a prediction is made</h3>
+   <ol style="margin:0;padding-left:18px;font-size:14px">
+    <li><b>Expected backup</b>: the site's own median backup in past CP outages if it has dropped before; otherwise its rated BB × the <i>learned derate</i> (median of achieved ÷ rated, estimated with a survival model from sites that dropped and sites still holding on battery); otherwise the median of similar sites.</li>
+    <li><b>Time to down</b> = expected backup − minutes on CP so far → predicted down clock time.</li>
+    <li><b>Chance of going down within 2 h</b> combines time to down, the survival history (of sites that had already lasted as long, relative to rated backup, how many dropped in the next 2 h) and the no-backup rate of its battery group. A site that failed to give 2 h backup before is held at ≥ 80%. An operational DG cuts the chance by 60%.</li>
+    <li>≥ 60% → <b>Likely down &lt; 2 h</b>; 35–59% → <b>Possible</b>; below → <b>Expected to hold</b>. The weight given to survival history grows with the number of recorded drops (up to half at 40 drops).</li>
+    <li>Every load saves the day's CP outage events to the page's history, so tomorrow's prediction uses today's outcomes. Accuracy improves as days accumulate.</li>
+   </ol></div>
+ </div>
+</section>
+
+<section class="view" id="v-cp">
+ <div class="ov" style="grid-template-columns:minmax(0,1fr) minmax(0,1fr)">
+  <div class="card"><h3 style="margin-bottom:8px">Power failure age (from RIF)</h3><div class="bars" id="ageBars"></div></div>
+  <div class="card"><h3 style="margin-bottom:8px">Grid × power failure age</h3><div class="scroll"><table class="hm" id="ageGrid"></table></div></div>
+ </div>
+ <div class="card" style="margin-top:14px">
+  <div class="tblbar"><div><h2 style="margin:0">Active power failures — RIF first</h2><div class="mut">CP + RIF = on battery · CP only = rectifier still fed (DG running) · RIF only = mains lost but CP alarm not raised (check EASS CP sensor)</div></div><button data-exp="cp">Export CSV</button></div>
+  <div class="tall"><table class="stack" id="cpTbl"></table></div>
+ </div>
+</section>
+
+<section class="view" id="v-down">
+ <div class="card">
+  <div class="tblbar"><div><h2 style="margin:0">Down sites</h2><div class="mut" id="downSum"></div></div><button data-exp="down">Export CSV</button></div>
+  <div class="tall"><table class="stack" id="downTbl"></table></div>
+ </div>
+</section>
+
+<section class="view" id="v-fail">
+ <div class="kstrip" id="flK"></div>
+ <div class="card">
+  <div class="tblbar"><div><h2 style="margin:0">No backup — site down within 2 h of RIF</h2><div class="mut">Sites whose battery did not deliver the 120-minute target in this outage.</div></div><button data-exp="nobk">Export CSV</button></div>
+  <div class="tall"><table class="stack" id="nbTbl"></table></div>
+ </div>
+ <div class="card" style="margin-top:14px">
+  <div class="tblbar"><div><h2 style="margin:0">DG sites down</h2><div class="mut">Sites with a DG (operational or non-operational, or Generator Installed = YES) that are down now.</div></div><button data-exp="dgdown">Export CSV</button></div>
+  <div class="tall"><table class="stack" id="dgTbl"></table></div>
+ </div>
+</section>
+
+<section class="view" id="v-bb">
+ <div class="ov" style="grid-template-columns:minmax(0,1fr) minmax(0,1fr)">
+  <div class="card"><h3 style="margin-bottom:8px">Rated backup of Li-ion sites (site database)</h3><div class="bars" id="bbDist"></div><p class="mut" id="bbNote"></p></div>
+  <div class="card"><h3 style="margin-bottom:8px">Backup achieved in today's CP outages</h3><div class="bars" id="bbPerf"></div><p class="mut">Achieved backup = site down time − RIF time (no rectifier input), for sites that went down after power loss. Compared with the rated BB minutes in the site database.</p></div>
+ </div>
+ <div class="card" style="margin-top:14px">
+  <div class="tblbar"><h2 style="margin:0">Grid-wise battery backup health</h2><button data-exp="bbgrid">Export CSV</button></div>
+  <div class="scroll"><table class="hm" id="bbGrid"></table></div>
+ </div>
+ <div class="card" style="margin-top:14px">
+  <div class="tblbar"><h2 style="margin:0">Battery performance events</h2><button data-exp="bbev">Export CSV</button></div>
+  <div class="mut" style="margin-bottom:8px">Sites that dropped on CP (achieved vs rated), plus sites still up beyond their rated backup (better than rated, or a DG/alarm to verify).</div>
+  <div class="tall"><table class="stack" id="bbEv"></table></div>
+ </div>
+</section>
+
+<style>
+.drop{border:2px dashed var(--g2);border-radius:12px;padding:28px;text-align:center;background:var(--card)}
+.drop.over{background:light-dark(#eaf7ef,#13261e)}
+.files{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;margin:14px 0}
+.rules li{margin:4px 0}
+</style>
+<section class="view" id="v-data">
+ <h2>Hourly alarm upload</h2>
+ <p class="mut" style="margin-top:-4px">Each hour, drop the latest CP alarm export and site-down export (together or one at a time). On-air (category, lat/long, address) and the site database (BB, DG, CO) are kept built in — upload them only when they change.</p>
+ <div class="drop" id="drop">
+  <p style="margin:0 0 10px"><b>Drop the NOC exports here</b> (the combined CP + RIF + site-down export, or separate files: .xlsx or .csv).</p>
+  <input type="file" id="file" multiple accept=".xlsx,.xls,.csv">
+  <p class="mut" id="upMsg" style="margin:10px 0 0">Files are read in your browser only. Alarm files are recognised by their "Alarm title" column; CP and site-down rows can also come in one combined export.</p>
+ </div>
+ <div class="files" id="fileList"></div>
+ <div class="card rules">
+  <h3>Calculation rules used by this NOC</h3>
+  <ul>
+   <li><b>As-of time</b> = latest alarm occur time across the loaded exports. All ages and remaining backup are measured from it.</li>
+   <li><b>RIF is the primary alarm</b>: "Rectifier Input Failure" means no power at the rectifier, so the site is running on battery. The battery clock starts at the RIF time (if a RIF alarm is more than 24 h older than the CP alarm it is treated as stale and the CP time is used). <b>CP without RIF</b> → rectifier still fed, so the DG / alternate source is running. <b>RIF without CP</b> → no rectifier input but CP alarm missing (check EASS CP sensor). A DG site with RIF is flagged <b>DG not feeding</b>.</li>
+   <li><b>Site down</b> = "Complete Site Down", "CSL Fault" or "Site Abis control link broken" (one combined export is fine).</li>
+   <li><b>Down · power loss</b> = site down with an active RIF (or CP) alarm; backup achieved = site down time − RIF time. <b>Down · non-power</b> = site down with no CP alarm (TX, RF, equipment — or CP not reported by EASS).</li>
+   <li><b>Rated backup</b> = "BB Status" minutes in the site database; "Dead" counts as 0; "DC Shared" sites run on host power, so remaining backup is unknown.</li>
+   <li><b>Remaining backup</b> = rated minutes − minutes since RIF. ≤0 → past rated backup; ≤30 → critical; 30–60 → high; &gt;60 → monitor.</li>
+   <li>If an export has no RIF alarms, DG sites with CP are assumed to be on DG (DG Status "Operational" or Generator Installed "YES"). <b>CP &gt; 24 h with site up</b> is flagged to verify DG running or a stale alarm.</li>
+   <li><b>Priority score</b> = state weight (down CP 100, down other 90, past rated 85, DG not feeding 82, critical 75, high 55, unknown 45, CP&gt;24h 35, DG 30, monitor 25) + dependent sites (max 30) + class (Strategic/Platinum+ 15, Platinum 10, Gold 5). P1 ≥ 80, P2 ≥ 50, P3 otherwise.</li>
+   <li><b>Battery verdict</b>: achieved &lt; 120 min → below 120-min target; achieved &lt; 80% of rated → under-performing; otherwise as rated.</li>
+  </ul>
+ </div>
+</section>
+
+</main>
+<div id="tip"></div>
+
+<style>
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.45);display:none;align-items:center;justify-content:center;z-index:30;padding:16px}
+.modal.on{display:flex}
+.modal .card{max-width:640px;width:100%}
+.modal textarea{width:100%;height:340px;font:13px/1.45 ui-monospace,Menlo,monospace;border:1px solid var(--line);border-radius:8px;padding:10px;background:var(--bg);color:var(--ink)}
+</style>
+<div class="modal" id="modal"><div class="card">
+ <h3>Shift report (WhatsApp / email ready)</h3>
+ <textarea id="repTxt" readonly></textarea>
+ <div style="display:flex;gap:8px;margin-top:10px;justify-content:flex-end"><span class="mut" id="repMsg" style="align-self:center"></span><button id="repCopy" style="background:var(--g);color:#fff;border-color:var(--g)">Copy</button><button id="repClose">Close</button></div>
+</div></div>
+
+<script>
+{
+const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt=n=>n==null||isNaN(n)?'–':Math.round(n).toLocaleString('en-US');
+const pct=(a,b)=>b?(100*a/b).toFixed(1)+'%':'–';
+
+const ST={
+ DOWN_CP:{l:'Down · power loss (RIF)',c:'#e5484d',w:100,a:'Dispatch portable DG / restore CP; escalate to DISCO and OMO if hosted'},
+ DOWN_OTHER:{l:'Down · non-power',c:'#8e4ec6',w:90,a:'Check TX / RF / equipment; verify EASS — CP may be unreported'},
+ BEYOND:{l:'RIF · past rated backup',c:'#d9480f',w:85,a:'Outage imminent — dispatch DG now'},
+ CRIT:{l:'RIF · ≤30 min BB left',c:'#f76b15',w:75,a:'Dispatch DG now; confirm CP restoration ETA'},
+ HIGH:{l:'RIF · 30–60 min BB left',c:'#f5a524',w:55,a:'Pre-position DG; follow up with DISCO'},
+ BB_UNK:{l:'RIF · backup unknown',c:'#6b7f78',w:45,a:'Confirm battery / host power status'},
+ LONG_CP:{l:'RIF / CP > 24 h · site up',c:'#0f766e',w:35,a:'Verify DG run / fuel or clear stale CP alarm'},
+ DG_IDLE:{l:'RIF on DG site (DG not feeding)',c:'#a21caf',w:82,a:'Start DG / check ATS and fuel — rectifier has no input'},
+ ON_DG:{l:'CP · DG running (no RIF)',c:'#0090c8',w:30,a:'DG feeding rectifier — monitor fuel; chase CP restoration'},
+ WATCH:{l:'RIF · >60 min BB left',c:'#b3a100',w:25,a:'Monitor; follow up CP restoration'}
+};
+const ATYPE=t=>/commercial power/i.test(t)?'cpA':/rectifier input/i.test(t)?'rifA':/site down|csl fault|abis control link/i.test(t)?'sdA':null;
+const ORDER=Object.keys(ST);
+const CLSW={Strategic:15,'Platinum +':15,Platinum:10,Gold:5};
+const GCOL=['#00a651','#2f80ed','#e5484d','#f5a524','#8e4ec6','#0f9fb4','#d6409f','#7a5c00','#5b8c00','#c2410c','#3e63dd','#12a594','#946800','#a1457a'];
+
+// ---------- data ----------
+let RAW={onair:[],db:[],alarms:[],files:{}};
+const T=t=>t.rows.map(r=>Object.fromEntries(t.cols.map((c,i)=>[c,r[i]])));
+function pTime(v){
+ if(v==null||v==='')return null;
+ if(v instanceof Date)return v;
+ if(typeof v==='number'){const d=new Date(Math.round((v-25569)*864e5));return new Date(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate(),d.getUTCHours(),d.getUTCMinutes(),d.getUTCSeconds())}
+ const m=String(v).match(/(\d{4})-(\d{1,2})-(\d{1,2})[ T](\d{1,2}):(\d{2})(?::(\d{2}))?/);
+ if(m)return new Date(+m[1],m[2]-1,+m[3],+m[4],+m[5],+(m[6]||0));
+ const m2=String(v).match(/(\d{1,2})\/(\d{1,2})\/(\d{4})\s+(\d{1,2}):(\d{2})(?::(\d{2}))?/);
+ if(m2)return new Date(+m2[3],m2[1]-1,+m2[2],+m2[4],+m2[5],+(m2[6]||0));
+ return null;
+}
+const subName=v=>{v=String(v??'');return /6/.test(v)?'Central-6':/1/.test(v)?'Central-1':v||'—'};
+const tStr=d=>d?d.toLocaleString('en-GB',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit',hour12:false}):'–';
+const dur=m=>m==null?'–':m<60?Math.round(m)+' min':m<1440?(m/60).toFixed(1)+' h':(m/1440).toFixed(1)+' d';
+
+let S=null; // computed
+function compute(){
+ const sites=new Map();
+ const get=(id,init)=>{let s=sites.get(id);if(!s){s={id,dep:1,...init};sites.set(id,s)}return s};
+ for(const r of RAW.onair){const id=+r.Name;if(!id)continue;const s=get(id,{});Object.assign(s,{onair:1,sub:subName(r.SubRegion),lon:+r.Longitude||null,lat:+r.Latitude||null,grid:r.Grid||s.grid,cls:r.SiteClassification||s.cls,dist:r.District,city:r.City,tl:r['Team Leader'],cp:r.ContactPerson,ms:r.MaintainedBy,tower:r.TowerType,share:r['Sharing Status'],addr:r.Address})}
+ for(const r of RAW.db){const id=+(r['Site ID']??r.SiteID);if(!id)continue;const s=get(id,{});const bb=r['BB Status'];const nb=Number(bb);
+  Object.assign(s,{indb:1,omo:r['OMO Name'],dg:r['DG Status'],zl:r['Zone Lead'],co:String(r['Cluster Owner']||'').trim()||null,gtl:r['MS GTL'],bbType:r['AGM/LION'],liCap:r['Li-ion Capacity'],li:/yes/i.test(r['Li-ion Installed (Yes / No)']||''),bbRaw:bb,bb:bb!=null&&bb!==''&&!isNaN(nb)?nb:/dead/i.test(bb||'')?0:null,hub:r['HUB/Single'],dep:+r['No of dependent sites']||1,group:r.Group,bbAge:r['BB Aging ']??r['BB Aging'],inst:r['Installation Date']});
+  if(!s.grid)s.grid=r.Grid;if(!s.sub)s.sub=subName(r['Sub-Region']);if(!s.cls)s.cls=r['Revenue Category'];}
+ let asOf=null,hasRIF=false;const files=RAW.files;
+ for(const r of RAW.alarms){const id=+r.Site;if(!id)continue;const t=pTime(r['Occur Time']);if(!t)continue;
+  const title=String(r['Alarm title']||'');const k=ATYPE(title);if(!k)continue;if(k==='rifA')hasRIF=true;
+  if(!asOf||t>asOf)asOf=t;
+  const s=get(id,{grid:r.Grid,sub:subName(r.SubRegion)});if(!s.grid)s.grid=r.Grid;
+  if(!s[k]||t<s[k].t)s[k]={t,title,dev:r['Device Name'],dep:+r['Dependent Site Count']||1,gen:r['Generator Installed'],omo:r['OMO Name'],hubT:r['Hub Type'],tk:r['Ticket Number'],tks:r['Ticket Status'],ph:[r.Contactnumber,r.Contactnumber2].filter(Boolean).join(' / ')};}
+ const all=[...sites.values()];const al=[];
+ for(const s of all){s.cpX=s.cpA||null;if(s.rifA&&!(s.cpX&&s.cpX.t-s.rifA.t>864e5))s.cpA={...s.rifA};s.rif=!!s.rifA;s.pwr=s.cpX&&s.rifA?'CP + RIF':s.cpX?(hasRIF?'CP only (rectifier fed)':'CP'):s.rifA?'RIF only (no CP alarm)':null;s.grid=s.grid||'—';s.sub=s.sub||'—';s.dgSite=/operational/i.test(s.dg||'')||/yes/i.test((s.cpA||s.sdA||{}).gen||'');s.co=s.co||'—';
+  if(!s.cpA&&!s.sdA){s.state=null;continue}
+  const a=s.sdA||s.cpA;s.omoA=a.omo;s.ph=a.ph;s.dev=a.dev;s.tk=a.tk;s.depA=Math.max(s.dep||1,a.dep||1);
+  s.cpMin=s.cpA?(asOf-s.cpA.t)/6e4:null;s.downMin=s.sdA?(asOf-s.sdA.t)/6e4:null;s.ach=null;s.rem=null;
+  const dgOk=/^operational/i.test(s.dg||'')||/yes/i.test((s.cpA||s.sdA).gen||'');s.dgOk=dgOk;
+  if(s.sdA&&s.cpA){s.state='DOWN_CP';const d=(s.sdA.t-s.cpA.t)/6e4;s.ach=d>=0?d:null}
+  else if(s.sdA)s.state='DOWN_OTHER';
+  else if(s.cpMin>1440)s.state='LONG_CP';
+  else if(hasRIF&&s.cpX&&!s.rifA)s.state='ON_DG';
+  else if(!hasRIF&&dgOk)s.state='ON_DG';
+  else{if(s.bb!=null)s.rem=s.bb-s.cpMin;
+   if(hasRIF&&dgOk)s.state='DG_IDLE';
+   else if(s.bb==null)s.state='BB_UNK';
+   else s.state=s.rem<=0?'BEYOND':s.rem<=30?'CRIT':s.rem<=60?'HIGH':'WATCH'}
+  s.score=ST[s.state].w+Math.min(s.depA-1,30)+(CLSW[s.cls]||0);
+  s.P=s.score>=80?'P1':s.score>=50?'P2':'P3';
+  s.own=!s.omoA||/cmpak|self/i.test(s.omoA)||(!s.omoA&&/self/i.test(s.omo||''));
+  al.push(s);}
+ const grids=[...new Set(all.map(s=>s.grid))].filter(g=>g&&g!=='—').sort();
+ S={sites:all,al,asOf,grids,hasRIF};
+}
+
+// ---------- filters ----------
+const F={sub:'',grid:'',dist:'',cls:'',omo:'',co:'',dg:'',q:''};
+const isOwn=s=>!s.omoA||/cmpak/i.test(s.omoA);
+function passF(s){if(F.omo==='own'&&!isOwn(s))return false;if(F.omo==='omo'&&isOwn(s))return false;if(F.dg==='dg'&&!s.dgSite)return false;if(F.dg==='nondg'&&s.dgSite)return false;if(F.co&&s.co!==F.co)return false;return(!F.sub||s.sub===F.sub)&&(!F.grid||s.grid===F.grid)&&(!F.dist||s.dist===F.dist)&&(!F.cls||s.cls===F.cls)&&(!F.q||String(s.id).includes(F.q.trim()))}
+function fillSel(id,label,vals,cur){const el=$(id);el.innerHTML=`<option value="">${esc(label)}</option>`+vals.map(v=>`<option${v===cur?' selected':''}>${esc(v)}</option>`).join('')}
+function buildFilters(){
+ const u=k=>[...new Set(S.sites.map(s=>s[k]).filter(v=>v&&v!=='—'))].sort();
+ fillSel('#fSub','All sub-regions',u('sub'),F.sub);fillSel('#fGrid','All grids',S.grids,F.grid);fillSel('#fDist','All districts',u('dist'),F.dist);fillSel('#fCo','All cluster owners',u('co'),F.co);
+ const co=['Strategic','Platinum +','Platinum','Gold','Silver','Bronze','LRS'];fillSel('#fCls','All site classes',u('cls').sort((a,b)=>(co.indexOf(a)+99)%99-(co.indexOf(b)+99)%99),F.cls);
+}
+[['#fCo','co']].forEach(([id,k])=>$(id).addEventListener('change',e=>{if(mapGroup==='co'){VB=e.target.value&&HULLS_CO&&HULLS_CO[e.target.value]?pad(HULLS_CO[e.target.value].bb,.12):HOME.slice()}}));
+[['#fSub','sub'],['#fGrid','grid'],['#fDist','dist'],['#fCls','cls'],['#fOmo','omo'],['#fCo','co'],['#fDg','dg']].forEach(([id,k])=>$(id).addEventListener('change',e=>{F[k]=e.target.value;if(k==='grid')zoomGrid(F.grid);render()}));
+$('#fQ').addEventListener('input',e=>{F.q=e.target.value.trim();render()});
+$('#fReset').addEventListener('click',()=>{Object.keys(F).forEach(k=>F[k]='');$('#fQ').value='';$('#fOmo').value='';$('#fDg').value='';buildFilters();zoomGrid('');render()});
+function setGrid(g){F.grid=g;$('#fGrid').value=g;zoomGrid(g);render()}
+
+// ---------- tabs ----------
+const TABS=[['overview','Overview & map'],['areas','Grid area maps'],['co','CO & DG view'],['predict','Outage prediction (AI)'],['actions','Action queue'],['cp','CP alarms'],['down','Down sites'],['fail','Backup failures'],['bb','Li-ion BB performance'],['data','Hourly upload']];
+$('#tabs').innerHTML=TABS.map(([k,l])=>`<a href="#${k}" data-t="${k}">${l}</a>`).join('');
+function route(){const h=location.hash.slice(1);const k=TABS.some(t=>t[0]===h)?h:'overview';$$('.view').forEach(v=>v.classList.toggle('on',v.id==='v-'+k));$$('#tabs a').forEach(a=>a.classList.toggle('on',a.dataset.t===k));if(k==='overview')drawMap()}
+addEventListener('hashchange',route);
+document.addEventListener('click',e=>{const g=e.target.closest('[data-go]');if(g){location.hash=g.dataset.go}});
+
+// ---------- KPIs ----------
+function renderKpis(A,base){
+ const c=k=>A.filter(s=>k.includes(s.state)).length;
+ const cp=A.filter(s=>s.cpA).length,down=A.filter(s=>s.sdA).length,dcp=c(['DOWN_CP']);
+ const onbb=c(['BEYOND','CRIT','HIGH','WATCH','BB_UNK','DG_IDLE']),risk=c(['BEYOND','CRIT','HIGH']),lng=c(['LONG_CP']);
+ const imp=A.filter(s=>s.sdA).reduce((t,s)=>t+s.depA,0);
+ const k=[['Sites on air',fmt(base),'in current filter','#00463c','overview'],['RIF active',fmt(A.filter(s=>s.rif).length),'no input to rectifier','#c2410c','cp'],['CP alarms',fmt(A.filter(s=>s.cpX).length),fmt(A.filter(s=>s.cpX&&!s.rif).length)+' without RIF','#d97706','cp'],['Running on DG',fmt(c(['ON_DG'])),'CP, no RIF (rectifier fed)','#0090c8','co'],['DG not feeding',fmt(c(['DG_IDLE'])),'DG site on battery','#a21caf','actions'],['Running on battery',fmt(onbb),'RIF < 24 h, site up','#b45309','actions'],['At risk ≤ 60 min',fmt(risk),'incl. past rated backup','#d9480f','actions'],['Sites down',fmt(down),fmt(imp)+' sites impacted','#e5484d','down'],['Down after RIF',fmt(dcp),pct(dcp,down)+' of down','#be123c','down'],['RIF / CP > 24 h, site up',fmt(lng),'verify source / stale alarm','#0f766e','cp'],['Site availability',base?(100*(1-down/base)).toFixed(2)+'%':'–','sites up now','#00a651','down']];
+ $('#kpis').innerHTML=k.map(([l,v,s,col,go])=>`<button class="kpi" style="background:${col}" data-go="${go}"><span>${l}</span><b>${v}</b><small>${s}</small></button>`).join('');
+}
+
+// ---------- tables ----------
+const pill=st=>`<span class="pill" style="background:${ST[st].c}">${esc(ST[st].l)}</span>`;
+const pP=p=>`<span class="pill" style="background:${p==='P1'?'#e5484d':p==='P2'?'#f5a524':'#6b7f78'}">${p}</span>`;
+const sortA=a=>a.slice().sort((x,y)=>y.score-x.score||(x.rem??9e9)-(y.rem??9e9)||y.depA-x.depA);
+let EXP={};
+function tbl(el,cols,rows,clickId=true){
+ $(el).innerHTML=`<thead><tr>${cols.map(c=>`<th class="${c.n?'n':''}">${c.h}</th>`).join('')}</tr></thead><tbody>${rows.length?rows.map(r=>`<tr class="click" data-id="${r.id}">${cols.map(c=>`<td class="${c.n?'n':''}">${c.f(r)}</td>`).join('')}</tr>`).join(''):`<tr><td colspan="${cols.length}" class="mut">No sites in this view.</td></tr>`}</tbody>`;
+}
+document.addEventListener('click',e=>{const tr=e.target.closest('tr[data-id]');if(tr){showSite(+tr.dataset.id)}const g=e.target.closest('[data-grid]');if(g)setGrid(g.dataset.grid)});
+const who=s=>esc(s.zl||s.tl||'–')+(s.cp?`<br><span class="mut">${esc(s.cp)}</span>`:'');
+const omoT=s=>esc(s.omoA||s.omo||'–');
+const AC=[{h:'P',f:s=>pP(s.P)},{h:'Site',f:s=>`<b>${s.id}</b><br><span class="mut">${esc(s.addr||s.dev||'')}</span>`},{h:'Grid',f:s=>esc(s.grid)},{h:'Class',f:s=>esc(s.cls||'–')},{h:'State',f:s=>pill(s.state)},
+ {h:'RIF since',f:s=>s.cpA?tStr(s.cpA.t)+`<br><span class="mut">${dur(s.cpMin)} · ${esc(s.pwr||'')}</span>`:'–'},{h:'Rated BB',n:1,f:s=>s.bb!=null?s.bb+' min':esc(s.bbRaw||s.bbType||'–')},{h:'Left',n:1,f:s=>s.rem==null?'–':`<b style="color:${s.rem<=30?'#e5484d':s.rem<=60?'#d97706':'inherit'}">${Math.round(s.rem)} min</b>`},
+ {h:'Dep.',n:1,f:s=>s.depA},{h:'CO',f:s=>esc(s.co)},{h:'Host / OMO',f:omoT},{h:'Zone lead / field',f:who},{h:'Action',f:s=>esc(ST[s.state].a)}];
+let actFilter='';
+function renderActions(A){
+ const cnt={};A.forEach(s=>cnt[s.state]=(cnt[s.state]||0)+1);
+ $('#actChips').innerHTML=`<button class="${actFilter?'':'on'}" data-af="">All (${A.length})</button>`+ORDER.filter(k=>cnt[k]).map(k=>`<button class="${actFilter===k?'on':''}" data-af="${k}"><span class="dot" style="background:${ST[k].c};margin-right:6px"></span>${esc(ST[k].l)} (${cnt[k]})</button>`).join('');
+ const rows=sortA(A.filter(s=>!actFilter||s.state===actFilter));
+ tbl('#actTbl',AC,rows);EXP.actions=rows;
+ $('#topAct').innerHTML=sortA(A).slice(0,8).map(s=>`<div style="display:flex;gap:8px;align-items:flex-start;padding:6px 0;border-bottom:1px solid var(--line);cursor:pointer" data-sid="${s.id}">${pP(s.P)}<div><b>${s.id}</b> <span class="mut">${esc(s.grid)} · ${esc(s.cls||'')}</span><br><span style="font-size:13px">${esc(ST[s.state].l)}${s.rem!=null?' · '+Math.round(s.rem)+' min left':s.downMin!=null?' · down '+dur(s.downMin):''}</span><br><span class="mut">${esc(ST[s.state].a)}</span></div></div>`).join('')||'<span class="mut">No active alarms in this filter.</span>';
+}
+document.addEventListener('click',e=>{const b=e.target.closest('[data-af]');if(b){actFilter=b.dataset.af;render()}const d=e.target.closest('[data-sid]');if(d)showSite(+d.dataset.sid)});
+
+const AGES=[['< 2 h',0,120],['2–6 h',120,360],['6–24 h',360,1440],['1–7 days',1440,10080],['> 7 days',10080,1e12]];
+function bars(el,items,max){max=max||Math.max(1,...items.map(i=>i[1]));$(el).innerHTML=items.map(([l,v,c])=>`<div class="row"><span>${l}</span><div class="bar"><i style="width:${100*v/max}%;background:${c}"></i></div><b>${fmt(v)}</b></div>`).join('')}
+function heat(v,max,col){if(!v)return'';const a=Math.min(.85,.12+.73*v/Math.max(max,1));return`background:color-mix(in srgb,${col} ${Math.round(a*100)}%,transparent);${a>.5?'color:#fff':''}`}
+function renderCP(A){
+ const cp=A.filter(s=>s.cpA);const ac=['#f5a524','#f76b15','#d9480f','#be123c','#6b7f78'];
+ bars('#ageBars',AGES.map(([l,a,b],i)=>[l,cp.filter(s=>s.cpMin>=a&&s.cpMin<b).length,ac[i]]));
+ const gs=[...new Set(cp.map(s=>s.grid))].sort();const mx=Math.max(1,...gs.flatMap(g=>AGES.map(([,a,b])=>cp.filter(s=>s.grid===g&&s.cpMin>=a&&s.cpMin<b).length)));
+ $('#ageGrid').innerHTML=`<thead><tr><th>Grid</th>${AGES.map(a=>`<th class="n">${a[0]}</th>`).join('')}<th class="n">Total</th></tr></thead><tbody>${gs.map(g=>`<tr class="click" data-grid="${esc(g)}"><td><b>${esc(g)}</b></td>${AGES.map(([,a,b])=>{const v=cp.filter(s=>s.grid===g&&s.cpMin>=a&&s.cpMin<b).length;return`<td class="n" style="${heat(v,mx,'#d9480f')}">${v||''}</td>`}).join('')}<td class="n"><b>${cp.filter(s=>s.grid===g).length}</b></td></tr>`).join('')}</tbody>`;
+ const rows=cp.slice().sort((a,b)=>a.cpMin-b.cpMin);EXP.cp=rows;
+ tbl('#cpTbl',[{h:'Site',f:s=>`<b>${s.id}</b><br><span class="mut">${esc(s.dev||'')}</span>`},{h:'Grid',f:s=>esc(s.grid)},{h:'District',f:s=>esc(s.dist||'–')},{h:'Class',f:s=>esc(s.cls||'–')},{h:'Power fail since',f:s=>tStr(s.cpA.t)},{h:'Age',n:1,f:s=>dur(s.cpMin)},{h:'Alarms',f:s=>esc(s.pwr||'–')},{h:'Battery',f:s=>esc(s.bbType||'–')},{h:'Rated BB',n:1,f:s=>s.bb!=null?s.bb+' min':esc(s.bbRaw||'–')},{h:'DG',f:s=>esc(s.dg||s.cpA.gen||'–')},{h:'State',f:s=>pill(s.state)},{h:'Host / OMO',f:omoT},{h:'Field contact',f:who}],rows);
+}
+function renderDown(A){
+ const d=A.filter(s=>s.sdA).sort((a,b)=>b.score-a.score||a.downMin-b.downMin);EXP.down=d;
+ const dc=d.filter(s=>s.state==='DOWN_CP').length;
+ $('#downSum').textContent=`${d.length} sites down · ${dc} with active CP failure · ${d.length-dc} non-power · ${d.reduce((t,s)=>t+s.depA,0)} sites impacted incl. dependents`;
+ tbl('#downTbl',[{h:'P',f:s=>pP(s.P)},{h:'Site',f:s=>`<b>${s.id}</b><br><span class="mut">${esc(s.addr||'')}</span>`},{h:'Grid',f:s=>esc(s.grid)},{h:'Class',f:s=>esc(s.cls||'–')},{h:'Cause',f:s=>pill(s.state)+`<br><span class="mut">${esc(s.sdA.title||'')}</span>`},{h:'Down since',f:s=>tStr(s.sdA.t)},{h:'Down for',n:1,f:s=>dur(s.downMin)},{h:'CP since',f:s=>s.cpA?tStr(s.cpA.t):'–'},{h:'Backup achieved',n:1,f:s=>s.ach!=null?Math.round(s.ach)+' min':'–'},{h:'Rated BB',n:1,f:s=>s.bb!=null?s.bb+' min':esc(s.bbRaw||'–')},{h:'Ticket',f:s=>esc(s.tk||'–')},{h:'Host / OMO',f:omoT},{h:'Contacts',f:s=>esc(s.ph||'–')},{h:'Action',f:s=>esc(ST[s.state].a)}],d);
+}
+function gridRows(base,A){
+ const gs=[...new Set(base.map(s=>s.grid))].filter(g=>g!=='—').sort();
+ return gs.map(g=>{const b=base.filter(s=>s.grid===g),a=A.filter(s=>s.grid===g),c=k=>a.filter(s=>k.includes(s.state)).length;
+  const down=a.filter(s=>s.sdA).length;
+  return{grid:g,sub:b[0]?.sub,sites:b.length,rif:a.filter(s=>s.rif).length,cp:a.filter(s=>s.cpX).length,bb:c(['BEYOND','CRIT','HIGH','WATCH','BB_UNK']),risk:c(['BEYOND','CRIT','HIGH']),dg:c(['ON_DG']),long:c(['LONG_CP']),down,dcp:c(['DOWN_CP']),dot:c(['DOWN_OTHER']),avail:b.length?100*(1-down/b.length):null,p1:a.filter(s=>s.P==='P1').length}});
+}
+function renderGrid(base,A){
+ const R=gridRows(base,A);EXP.grid=R;
+ const tot=k=>R.reduce((t,r)=>t+r[k],0);
+ const C=[['sites','Sites',0],['rif','RIF active','#c2410c'],['cp','CP alarms','#d97706'],['bb','On battery','#b45309'],['risk','At risk ≤60 min','#d9480f'],['dg','CP · DG','#0090c8'],['long','CP > 24 h','#0f766e'],['down','Down','#e5484d'],['dcp','Down · CP','#be123c'],['dot','Down · other','#8e4ec6'],['p1','P1 actions','#e5484d']];
+ $('#gridTbl').innerHTML=`<thead><tr><th>Grid</th><th>Sub-region</th>${C.map(c=>`<th class="n">${c[1]}</th>`).join('')}<th class="n">RIF %</th><th class="n">Site avail.</th></tr></thead><tbody>${R.map(r=>`<tr class="click" data-grid="${esc(r.grid)}"><td><span class="dot" style="background:${gcol(r.grid)};margin-right:6px"></span><b>${esc(r.grid)}</b></td><td>${esc(r.sub)}</td>${C.map(([k,,col])=>`<td class="n" style="${col?heat(r[k],r.sites*(k==='cp'||k==='rif'?.35:.12),col):''}">${r[k]||(k==='sites'?0:'')}</td>`).join('')}<td class="n">${pct(r.rif,r.sites)}</td><td class="n" style="color:${r.avail<99?'#e5484d':'inherit'};font-weight:600">${r.avail!=null?r.avail.toFixed(2)+'%':'–'}</td></tr>`).join('')}</tbody><tfoot><tr><td><b>Total</b></td><td></td>${C.map(([k])=>`<td class="n"><b>${fmt(tot(k))}</b></td>`).join('')}<td class="n"><b>${pct(tot('rif'),tot('sites'))}</b></td><td class="n"><b>${tot('sites')?(100*(1-tot('down')/tot('sites'))).toFixed(2)+'%':'–'}</b></td></tr></tfoot>`;
+ bars('#stateBars',ORDER.map(k=>[`<span class="dot" style="background:${ST[k].c};margin-right:5px"></span>${ST[k].l}`,A.filter(s=>s.state===k).length,ST[k].c]).filter(r=>r[1]));
+ $('#stateBars').querySelectorAll('.row').forEach(r=>r.style.gridTemplateColumns='13em minmax(0,1fr) 3em');
+}
+function renderBB(base,A){
+ const li=base.filter(s=>s.indb&&/li/i.test(s.bbType||''));
+ const B=[['0 / dead',-1,1],['1–59 min',1,60],['60–119 min',60,120],['120 min',120,121],['121–180 min',121,181],['181–240 min',181,241],['> 240 min',241,1e9]],bc=['#be123c','#e5484d','#f76b15','#f5a524','#7cb342','#00a651','#00796b'];
+ bars('#bbDist',B.map(([l,a,b],i)=>[l,li.filter(s=>s.bb!=null&&s.bb>=a&&s.bb<b).length,bc[i]]));
+ const low=li.filter(s=>s.bb!=null&&s.bb<120).length;
+ $('#bbNote').textContent=`${fmt(li.length)} Li-ion sites in filter · ${fmt(low)} rated below the 120-min target · ${fmt(li.filter(s=>s.bb==null).length)} without a BB value.`;
+ const ev=A.filter(s=>s.state==='DOWN_CP'&&s.ach!=null).map(s=>({...s,kind:'drop',verd:s.ach<120?'Below 120-min target':s.bb&&s.ach<.8*s.bb?'Under-performing':'As rated'}));
+ const up=A.filter(s=>s.state==='BEYOND').map(s=>({...s,kind:'up',verd:'Up beyond rated'}));
+ const V={'Below 120-min target':'#e5484d','Under-performing':'#f76b15','As rated':'#00a651','Up beyond rated':'#0090c8'};
+ bars('#bbPerf',Object.keys(V).map(k=>[k,[...ev,...up].filter(e=>e.verd===k).length,V[k]]));
+ const rows=[...ev.sort((a,b)=>a.ach-b.ach),...up.sort((a,b)=>b.cpMin-a.cpMin)];EXP.bbev=rows;
+ tbl('#bbEv',[{h:'Site',f:s=>`<b>${s.id}</b>`},{h:'Grid',f:s=>esc(s.grid)},{h:'Class',f:s=>esc(s.cls||'–')},{h:'Battery',f:s=>esc(s.bbType||'–')+(s.liCap&&s.liCap!=='-'?` · ${esc(s.liCap)} Ah`:'')},{h:'CP since',f:s=>tStr(s.cpA.t)},{h:'Rated BB',n:1,f:s=>s.bb!=null?s.bb+' min':esc(s.bbRaw||'–')},{h:'BB aging',f:s=>esc(s.bbAge&&s.bbAge!=='-'?s.bbAge:'–')},{h:'Achieved',n:1,f:s=>s.kind==='drop'?Math.round(s.ach)+' min':'≥ '+Math.round(s.cpMin)+' min'},{h:'vs rated',n:1,f:s=>s.bb?Math.round(100*(s.kind==='drop'?s.ach:s.cpMin)/s.bb)+'%':'–'},{h:'Verdict',f:s=>`<span class="pill" style="background:${V[s.verd]}">${s.verd}</span>`},{h:'Action',f:s=>s.kind==='drop'?(s.verd==='As rated'?'Restore CP; backup performed as rated':'Raise battery health check / swap request'):'Verify DG running or CP alarm validity'}],rows);
+ const gs=[...new Set(base.filter(s=>s.indb).map(s=>s.grid))].filter(g=>g!=='—').sort();
+ const R=gs.map(g=>{const b=base.filter(s=>s.indb&&s.grid===g),l=b.filter(s=>/li/i.test(s.bbType||'')),r=l.filter(s=>s.bb!=null&&s.bb>0),e=ev.filter(s=>s.grid===g);
+  return{grid:g,sites:b.length,li:l.length,agm:b.filter(s=>/agm/i.test(s.bbType||'')).length,dc:b.filter(s=>/dc shared/i.test(s.bbType||'')).length,avg:r.length?r.reduce((t,s)=>t+s.bb,0)/r.length:null,low:l.filter(s=>s.bb!=null&&s.bb<120).length,dead:l.filter(s=>s.bb===0).length,onbb:A.filter(s=>s.grid===g&&['BEYOND','CRIT','HIGH','WATCH'].includes(s.state)).length,drops:e.length,under:e.filter(s=>s.verd!=='As rated').length}});
+ EXP.bbgrid=R;
+ $('#bbGrid').innerHTML=`<thead><tr><th>Grid</th><th class="n">DB sites</th><th class="n">Li-ion</th><th class="n">Li-ion %</th><th class="n">AGM</th><th class="n">DC shared</th><th class="n">Avg rated (Li)</th><th class="n">Li &lt; 120 min</th><th class="n">0 / dead</th><th class="n">On BB now</th><th class="n">CP drops today</th><th class="n">Weak backups</th></tr></thead><tbody>${R.map(r=>`<tr class="click" data-grid="${esc(r.grid)}"><td><b>${esc(r.grid)}</b></td><td class="n">${r.sites}</td><td class="n">${r.li}</td><td class="n">${pct(r.li,r.sites)}</td><td class="n">${r.agm||''}</td><td class="n">${r.dc||''}</td><td class="n">${r.avg?Math.round(r.avg)+' min':'–'}</td><td class="n" style="${heat(r.low,r.li*.3,'#e5484d')}">${r.low||''}</td><td class="n" style="${heat(r.dead,3,'#be123c')}">${r.dead||''}</td><td class="n" style="${heat(r.onbb,10,'#f5a524')}">${r.onbb||''}</td><td class="n" style="${heat(r.drops,4,'#e5484d')}">${r.drops||''}</td><td class="n" style="${heat(r.under,3,'#be123c')}">${r.under||''}</td></tr>`).join('')}</tbody>`;
+}
+
+// ---------- map ----------
+const gcolMap={};const gcol=g=>gcolMap[g]||'#888';
+const COS=Math.cos(31.5*Math.PI/180);
+const px=s=>[s.lon*COS*1000,-s.lat*1000];
+let VB=null,HOME=null,layers={base:1,pred:1};ORDER.forEach(k=>layers[k]=1);
+function hull(P){if(P.length<3)return P;P=P.slice().sort((a,b)=>a[0]-b[0]||a[1]-b[1]);const cr=(o,a,b)=>(a[0]-o[0])*(b[1]-o[1])-(a[1]-o[1])*(b[0]-o[0]);const lo=[],up=[];for(const p of P){while(lo.length>1&&cr(lo[lo.length-2],lo[lo.length-1],p)<=0)lo.pop();lo.push(p)}for(const p of P.slice().reverse()){while(up.length>1&&cr(up[up.length-2],up[up.length-1],p)<=0)up.pop();up.push(p)}return lo.slice(0,-1).concat(up.slice(0,-1))}
+let HULLS={},HULLS_CO={},mapGroup='grid';const cocolMap={};const cocol=c=>cocolMap[c]||'#8a8a8a';
+function hullOf(pts){if(pts.length<3)return null;const cx=pts.reduce((t,p)=>t+p[0],0)/pts.length,cy=pts.reduce((t,p)=>t+p[1],0)/pts.length;const d=pts.map(p=>Math.hypot(p[0]-cx,p[1]-cy));const md=d.slice().sort((a,b)=>a-b)[Math.floor(d.length/2)];const core=pts.filter((p,i)=>d[i]<=Math.max(md*3,5));const h=hull(core);return{h,cx:core.reduce((t,p)=>t+p[0],0)/core.length,cy:core.reduce((t,p)=>t+p[1],0)/core.length,bb:bounds(core)}}
+function prepMap(){
+ S.grids.forEach((g,i)=>gcolMap[g]=GCOL[i%GCOL.length]);
+ HULLS={};
+ for(const g of S.grids){let pts=S.sites.filter(s=>s.grid===g&&s.lat&&s.lon).map(px);if(pts.length<4)continue;
+  // trim far outliers (>3x median distance from centroid)
+  const cx=pts.reduce((t,p)=>t+p[0],0)/pts.length,cy=pts.reduce((t,p)=>t+p[1],0)/pts.length;const d=pts.map(p=>Math.hypot(p[0]-cx,p[1]-cy));const md=d.slice().sort((a,b)=>a-b)[Math.floor(d.length/2)];
+  const core=pts.filter((p,i)=>d[i]<=Math.max(md*3,5));const h=hull(core);
+  HULLS[g]={h,cx:core.reduce((t,p)=>t+p[0],0)/core.length,cy:core.reduce((t,p)=>t+p[1],0)/core.length,bb:bounds(core)}}
+ HULLS_CO={};const cos=[...new Set(S.sites.map(s=>s.co))].filter(c=>c&&c!=='—').sort();
+ cos.forEach((c,i)=>cocolMap[c]=GCOL[i%GCOL.length]);
+ for(const c of cos){const pts=S.sites.filter(s=>s.co===c&&s.lat&&s.lon).map(px);if(pts.length<3)continue;const o=hullOf(pts);if(o)HULLS_CO[c]=o}
+ const P=S.sites.filter(s=>s.lat&&s.lon).map(px);const xs=P.map(p=>p[0]).sort((a,b)=>a-b),ys=P.map(p=>p[1]).sort((a,b)=>a-b);const q=(a,f)=>a[Math.floor(f*(a.length-1))];
+ HOME=pad([q(xs,.005),q(ys,.005),q(xs,.995),q(ys,.995)],.04);VB=HOME.slice();
+}
+function bounds(P){const xs=P.map(p=>p[0]),ys=P.map(p=>p[1]);return[Math.min(...xs),Math.min(...ys),Math.max(...xs),Math.max(...ys)]}
+function pad(b,f){const w=b[2]-b[0],h=b[3]-b[1];return[b[0]-w*f,b[1]-h*f,b[2]+w*f,b[3]+h*f]}
+function zoomGrid(g){if(!HOME)return;VB=g&&HULLS[g]?pad(HULLS[g].bb,.12):HOME.slice();drawMap()}
+function fitVB(b,W,H){let w=b[2]-b[0],h=b[3]-b[1];const r=W/H;if(w/h>r){const nh=w/r;return[b[0],b[1]-(nh-h)/2,w,nh]}const nw=h*r;return[b[0]-(nw-w)/2,b[1],nw,h]}
+function drawMap(){
+ const box=$('#map');if(!S||!box.offsetWidth)return;const W=box.clientWidth,H=box.clientHeight;
+ const CO=mapGroup==='co';const HU=CO?HULLS_CO:HULLS;const KF=CO?(s=>s.co):(s=>s.grid);const FK=CO?F.co:F.grid;const kcol=CO?cocol:gcol;
+ const v=fitVB(VB,W,H);const u=v[2]/W; // units per px
+ const A=S.al.filter(passF);const base=S.sites.filter(s=>s.lat&&s.lon&&passF(s));
+ let h='';
+ for(const g in HU){const o=HU[g];const dim=FK&&FK!==g;h+=`<polygon data-poly="${esc(g)}" points="${o.h.map(p=>p.join(',')).join(' ')}" fill="${kcol(g)}" fill-opacity="${dim?.04:.13}" stroke="${kcol(g)}" stroke-opacity="${dim?.25:.8}" stroke-width="${1.6*u}" stroke-linejoin="round"/>`}
+ if(layers.base)h+=`<g fill="light-dark(#7d8c86,#6f827b)" fill-opacity=".55">${base.filter(s=>!s.state).map(s=>{const[x,y]=px(s);return`<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${(2.1*u).toFixed(2)}"/>`}).join('')}</g>`;
+ const showLbl=CO?(v.width<(HOME[2]-HOME[0])||FK):true;for(const g in HU){const o=HU[g];if(FK&&FK!==g)continue;if(CO&&!showLbl)continue;h+=`<text x="${o.cx}" y="${o.cy}" font-size="${(CO?10:13)*u}" font-weight="700" text-anchor="middle" fill="${kcol(g)}" stroke="light-dark(#fff,#111b18)" stroke-width="${3*u}" paint-order="stroke" font-family="Inter Tight,sans-serif" style="pointer-events:none">${esc(g)}</text>`}
+ const al=A.filter(s=>s.lat&&s.lon&&layers[s.state]).sort((a,b)=>a.score-b.score);
+ h+=al.map(s=>{const[x,y]=px(s);const r=(s.state.startsWith('DOWN')?6:s.score>=55?5:4)+Math.min(s.depA-1,10)*.4;return`<circle data-sid="${s.id}" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${(r*u).toFixed(2)}" fill="${ST[s.state].c}" stroke="#fff" stroke-width="${(1.2*u).toFixed(2)}"/>`}).join('');
+ if(layers.pred){const pr=A.filter(s=>s.lat&&s.lon&&!s.sdA&&s.pred&&s.pred.cls==='LIKELY');h+=pr.map(s=>{const[x,y]=px(s);return`<circle data-sid="${s.id}" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${(9*u).toFixed(2)}" fill="none" stroke="#e5484d" stroke-width="${(1.6*u).toFixed(2)}" stroke-dasharray="${3*u},${2.2*u}"/>`}).join('')}
+ const cnt={};A.forEach(s=>cnt[s.state]=(cnt[s.state]||0)+1);
+ box.innerHTML=`<svg viewBox="${v.join(' ')}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Map of areas and alarmed sites">${h}</svg>
+ <div class="mapctl"><button data-z="0.6" aria-label="Zoom in">+</button><button data-z="1.6" aria-label="Zoom out">−</button><button data-z="home" aria-label="Reset view" style="font-size:14px">⌂</button></div>
+ <div style="position:absolute;left:10px;top:10px;display:flex;background:var(--card);border:1px solid var(--line);border-radius:8px;overflow:hidden"><button data-grp="grid" style="border:0;border-radius:0;min-height:36px;${CO?'':'background:var(--g);color:#fff'}">Grid</button><button data-grp="co" style="border:0;border-radius:0;min-height:36px;border-left:1px solid var(--line);${CO?'background:var(--g);color:#fff':''}">Cluster owner</button></div>
+ <div class="legend"><label><input type="checkbox" data-ly="pred" ${layers.pred?'checked':''}> <span class="dot" style="background:none;border:2px dashed #e5484d;width:12px;height:12px"></span>Predicted down if power not restored (${A.filter(s=>!s.sdA&&s.pred&&s.pred.cls==='LIKELY').length})</label><label><input type="checkbox" data-ly="base" ${layers.base?'checked':''}> <span class="dot" style="background:#7d8c86"></span>Sites without alarm</label>${ORDER.filter(k=>cnt[k]).map(k=>`<label><input type="checkbox" data-ly="${k}" ${layers[k]?'checked':''}> <span class="dot" style="background:${ST[k].c}"></span>${esc(ST[k].l)} (${cnt[k]})</label>`).join('')}</div>`;
+}
+{const box=$('#map');let drag=null;
+ box.addEventListener('change',e=>{const k=e.target.dataset.ly;if(k){layers[k]=e.target.checked?1:0;drawMap()}});
+ box.addEventListener('click',e=>{const gp=e.target.closest('[data-grp]');if(gp){mapGroup=gp.dataset.grp;VB=HOME.slice();drawMap()}const pl=e.target.closest('[data-poly]');if(pl){const k=pl.dataset.poly;if(mapGroup==='co'){F.co=F.co===k?'':k;$('#fCo').value=F.co}else{F.grid=F.grid===k?'':k;$('#fGrid').value=F.grid;zoomGrid(F.grid)}render()}});
+ box.addEventListener('click',e=>{const z=e.target.closest('[data-z]');if(!z)return;if(z.dataset.z==='home'){VB=HOME.slice()}else{const f=+z.dataset.z,cx=(VB[0]+VB[2])/2,cy=(VB[1]+VB[3])/2,w=(VB[2]-VB[0])*f/2,h=(VB[3]-VB[1])*f/2;VB=[cx-w,cy-h,cx+w,cy+h]}drawMap()});
+ box.addEventListener('wheel',e=>{if(!e.target.closest('svg'))return;e.preventDefault();const svg=box.querySelector('svg');const r=svg.getBoundingClientRect();const v=svg.viewBox.baseVal;const mx=v.x+(e.clientX-r.left)/r.width*v.width,my=v.y+(e.clientY-r.top)/r.height*v.height;const f=e.deltaY>0?1.2:1/1.2;VB=[mx-(mx-VB[0])*f,my-(my-VB[1])*f,mx+(VB[2]-mx)*f,my+(VB[3]-my)*f];drawMap()},{passive:false});
+ box.addEventListener('pointerdown',e=>{if(!e.target.closest('svg')||e.target.dataset.sid)return;drag={x:e.clientX,y:e.clientY,vb:VB.slice()};box.setPointerCapture(e.pointerId)});
+ box.addEventListener('pointermove',e=>{if(drag){const svg=box.querySelector('svg');const v=svg.viewBox.baseVal;const k=v.width/svg.clientWidth;const dx=(e.clientX-drag.x)*k,dy=(e.clientY-drag.y)*k;VB=[drag.vb[0]-dx,drag.vb[1]-dy,drag.vb[2]-dx,drag.vb[3]-dy];const s=fitVB(VB,svg.clientWidth,svg.clientHeight);svg.setAttribute('viewBox',s.join(' '));return}
+  const c=e.target.dataset?.sid;const tip=$('#tip');if(c){const s=S.sites.find(x=>x.id==c);tip.innerHTML=`<b>${s.id}</b> · ${esc(s.grid)} · ${esc(s.cls||'')}<br>${esc(ST[s.state].l)}${s.cpA?'<br>CP since '+tStr(s.cpA.t)+' ('+dur(s.cpMin)+')':''}${s.rem!=null?'<br>Backup left: '+Math.round(s.rem)+' min':''}${s.sdA?'<br>Down since '+tStr(s.sdA.t):''}${s.pred?'<br>AI: '+PC[s.pred.cls][0]+' ('+Math.round(s.pred.p*100)+'%)':''}`;tip.style.display='block';tip.style.left=Math.min(e.clientX+14,innerWidth-310)+'px';tip.style.top=e.clientY+14+'px'}else tip.style.display='none'});
+ box.addEventListener('pointerup',()=>{if(drag){drag=null;drawMap()}});
+ box.addEventListener('pointerleave',()=>$('#tip').style.display='none');
+ new ResizeObserver(()=>drawMap()).observe(box);
+}
+function renderAreas(){
+ const A=S.al.filter(passF);
+ $('#gcards').innerHTML=Object.keys(HULLS).filter(g=>!F.grid||g===F.grid).map(g=>{const o=HULLS[g];const v=fitVB(pad(o.bb,.08),260,180);const u=v[2]/260;
+  const base=S.sites.filter(s=>s.grid===g&&s.lat&&s.lon);const a=A.filter(s=>s.grid===g&&s.lat&&s.lon);
+  const c=k=>a.filter(s=>k.includes(s.state)).length;
+  return`<div class="gc" data-gc="${esc(g)}"><div style="display:flex;justify-content:space-between;align-items:baseline"><h3 style="color:${gcol(g)}">${esc(g)}</h3><span class="mut">${esc(base[0]?.sub||'')} · ${base.length} sites</span></div>
+  <svg viewBox="${v.join(' ')}"><polygon points="${o.h.map(p=>p.join(',')).join(' ')}" fill="${gcol(g)}" fill-opacity=".12" stroke="${gcol(g)}" stroke-width="${1.5*u}"/>${base.filter(s=>!s.state).map(s=>{const[x,y]=px(s);return`<circle cx="${x}" cy="${y}" r="${1.8*u}" fill="#7d8c86" fill-opacity=".5"/>`}).join('')}${a.sort((x,y)=>x.score-y.score).map(s=>{const[x,y]=px(s);return`<circle cx="${x}" cy="${y}" r="${(s.state.startsWith('DOWN')?4.5:3.5)*u}" fill="${ST[s.state].c}" stroke="#fff" stroke-width="${.8*u}"/>`}).join('')}</svg>
+  <div class="st"><span><b style="color:#c2410c">${a.filter(s=>s.cpA).length}</b> CP</span><span><b style="color:#d9480f">${c(['BEYOND','CRIT','HIGH'])}</b> at risk</span><span><b style="color:#e5484d">${a.filter(s=>s.sdA).length}</b> down</span><span><b style="color:#be123c">${c(['DOWN_CP'])}</b> down·CP</span></div></div>`}).join('');
+}
+document.addEventListener('click',e=>{const g=e.target.closest('[data-gc]');if(g){setGrid(g.dataset.gc);location.hash='overview'}});
+
+function showSite(id){
+ const s=S.sites.find(x=>x.id===id);if(!s)return;if(location.hash!=='#overview'&&!location.hash.match(/^#?$/))location.hash='overview';
+ if(s.lat&&s.lon){const[x,y]=px(s);const w=(HOME[2]-HOME[0])*.12,h=(HOME[3]-HOME[1])*.12;VB=[x-w,y-h,x+w,y+h];drawMap()}
+ const it=(l,v)=>`<div><span>${l}</span>${v}</div>`;
+ $('#siteCard').innerHTML=`<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:10px"><h3 style="font-size:20px">Site ${s.id}</h3>${s.state?pill(s.state)+' '+pP(s.P):'<span class="pill" style="background:#00a651">No active alarm</span>'}<span class="mut">${esc(s.dev||'')}</span></div>
+ ${s.state?`<p style="margin:0 0 10px"><b>Action:</b> ${esc(ST[s.state].a)}</p>`:''}
+ <div class="dl">${it('Grid / sub-region',esc(s.grid)+' · '+esc(s.sub))}${it('Address',esc(s.addr||'–'))}${it('Location',s.lat?s.lat.toFixed(5)+', '+s.lon.toFixed(5):'–')}${it('BB aging',esc(s.bbAge&&s.bbAge!=='-'?s.bbAge:'–'))}${it('District / city',esc(s.dist||'–')+' · '+esc(s.city||''))}${it('Revenue class',esc(s.cls||'–')+(s.group?' · '+esc(s.group):''))}${it('Hub type',esc(s.hub||'–')+' · '+(s.depA||s.dep)+' dep.')}
+ ${it('Power failure since',s.cpA?tStr(s.cpA.t)+' ('+dur(s.cpMin)+')':'–')}${it('Down since',s.sdA?tStr(s.sdA.t)+' ('+dur(s.downMin)+')':'–')}${it('Battery',esc(s.bbType||'–')+(s.liCap&&s.liCap!=='-'?' · '+esc(s.liCap)+' Ah':''))}${it('Rated backup',s.bb!=null?s.bb+' min':esc(s.bbRaw||'–'))}
+ ${it('Backup left / achieved',s.rem!=null?Math.round(s.rem)+' min left':s.ach!=null?Math.round(s.ach)+' min achieved':'–')}${it('DG status',esc(s.dg||'–'))}${it('Power alarms',esc(s.pwr||'–'))}${it('Host / OMO',omoT(s))}${it('Ticket',esc(s.tk||'–'))}
+ ${s.pred?it('AI prediction',`<b style="color:${PC[s.pred.cls][1]}">${PC[s.pred.cls][0]} · ${Math.round(s.pred.p*100)}%</b>${s.pred.at?' · ~'+hm(s.pred.at):''}`):''}${it('Cluster Owner',esc(s.co))}${it('DG',s.dgSite?esc(s.dg||'Installed'):'Non-DG')}${it('Zone lead',esc(s.zl||s.tl||'–'))}${it('Cluster owner / GTL',esc(s.co||'–')+' · '+esc(s.gtl||''))}${it('Field contact',esc(s.cp||'–'))}${it('NOC contact numbers',esc(s.ph||'–'))}</div>`;
+ $('#siteCard').scrollIntoView({block:'nearest',behavior:'smooth'});
+}
+
+// ---------- history + prediction ----------
+const hm=d=>d.toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit',hour12:false});
+const med=a=>{if(!a.length)return null;const b=a.slice().sort((x,y)=>x-y),m=b.length>>1;return b.length%2?b[m]:(b[m-1]+b[m])/2};
+function bucket(s){const t=s.bbType||'';if(/dc shared/i.test(t))return'DC shared';if(/agm/i.test(t))return'AGM';if(/li/i.test(t)){if(s.bb==null)return'Li-ion · no BB value';if(s.bb<120)return'Li-ion · rated < 120';if(s.bb===120)return'Li-ion · rated 120';return'Li-ion · rated > 120'}return'Unknown battery'}
+let HIST=[],DB=null,histState='Connecting to history store…';
+function curEvents(){
+ const ev=[];
+ for(const s of S.al){if(!s.cpA||s.cpMin>1440*3)continue;
+  ev.push({k:s.id+'_'+s.cpA.t.getTime(),site:s.id,grid:s.grid,b:bucket(s),bb:s.bb,dg:s.dgSite||s.state==='ON_DG'?1:0,cpT:s.cpA.t.getTime(),sdT:s.state==='DOWN_CP'&&s.ach!=null?s.sdA.t.getTime():null,ach:s.state==='DOWN_CP'&&s.ach!=null?Math.round(s.ach):null,maxUp:s.state==='DOWN_CP'?null:Math.round(s.cpMin)})}
+ return ev;
+}
+function allEvents(){const m=new Map(HIST.map(e=>[e.k,{...e}]));for(const e of curEvents()){const o=m.get(e.k);if(!o)m.set(e.k,e);else{if(e.ach!=null){o.ach=e.ach;o.sdT=e.sdT}if(e.maxUp!=null)o.maxUp=Math.max(o.maxUp||0,e.maxUp)}}return[...m.values()]}
+function learn(){
+ const E=allEvents();const drops=E.filter(e=>e.ach!=null);
+ // survival (Kaplan–Meier) estimate of achieved÷rated: drops are events, sites still up on CP are censored
+ const obs=E.filter(e=>e.bb>0&&(e.ach!=null||(e.maxUp&&!e.dg&&e.maxUp<=1440))).map(e=>({r:Math.min((e.ach??e.maxUp)/e.bb,3),d:e.ach!=null})).sort((x,y)=>x.r-y.r||(y.d-x.d));
+ const ratios=obs.filter(o=>o.d);let surv=1,km=null,risk=obs.length;
+ for(const o of obs){if(o.d){surv*=1-1/risk;if(surv<=.5&&km==null)km=o.r}risk--}
+ const derate=ratios.length>=3?(km==null?1:Math.max(.3,Math.min(1,km))):null;
+ const steps=[];{let sv=1,rk=obs.length;for(const o of obs){if(o.d){sv*=1-1/rk;steps.push([o.r,sv])}rk--}}
+ const Sat=r=>{let v=1;for(const [x,sv] of steps){if(x<=r)v=sv;else break}return v};
+ const cond=(r,dr)=>obs.length>=30&&ratios.length>=3?Math.max(0,1-Sat(r+dr)/Math.max(Sat(r),1e-6)):null;
+ const ev2=e=>e.ach!=null||(e.maxUp||0)>=120,nb=e=>e.ach!=null&&e.ach<120;
+ const evl=E.filter(ev2),glob=evl.length?evl.filter(nb).length/evl.length:.15;
+ const grp={};for(const e of E){const g=grp[e.b]||(grp[e.b]={b:e.b,n:0,ev:0,nb:0,ach:[]});g.n++;if(ev2(e))g.ev++;if(nb(e))g.nb++;if(e.ach!=null)g.ach.push(e.ach)}
+ for(const g of Object.values(grp)){g.rate=(g.nb+glob*3)/(g.ev+3);g.med=med(g.ach)}
+ const site={};for(const e of E){const o=site[e.site]||(site[e.site]={ev:0,ach:[],nb:0});o.ev++;if(e.ach!=null)o.ach.push(e.ach);if(nb(e))o.nb++}
+ const days=new Set(E.map(e=>new Date(e.cpT).toDateString())).size;
+ return{E,drops,derate,nDer:ratios.length,glob,grp,site,days,cond,nObs:obs.length};
+}
+let L=null;
+function predictAll(){
+ L=learn();
+ for(const s of S.al){s.pred=null;
+  if(!s.cpA||s.sdA||s.state==='LONG_CP')continue;
+  const h=L.site[s.id]||{ach:[],nb:0},g=L.grp[bucket(s)]||{rate:L.glob,med:null};
+  const pastDrops=h.ach.filter((a,i)=>true);const prevNb=Math.max(0,h.nb-0);
+  let E=null,src='',conf='Low';
+  // site's own history excluding the current event (current event is open)
+  if(pastDrops.length){E=med(pastDrops);src=`site's own median backup ${Math.round(E)} min (${pastDrops.length} past drop${pastDrops.length>1?'s':''})`;conf='High'}
+  else if(s.bb!=null&&L.derate){E=s.bb*L.derate;src=L.derate>=1?`rated ${s.bb} min (history shows typical sites meet rated backup)`:`rated ${s.bb} min × learned derate ${L.derate.toFixed(2)} → ${Math.round(E)} min`;conf='Medium'}
+  else if(s.bb!=null){E=s.bb;src=`rated ${s.bb} min (no history yet)`;conf='Low'}
+  else if(g.med!=null&&g.ach.length>=3){E=g.med;src=`median of similar sites (${bucket(s)})`;conf='Medium'}
+  let ttd=E!=null?E-s.cpMin:null,pt;
+  if(ttd==null)pt=g.rate;else if(E>0&&s.cpMin>2*E)pt=.2;else if(ttd<=0)pt=.95;else if(ttd<=120)pt=.5+.4*(1-ttd/120);else pt=.5*Math.exp(-(ttd-120)/120);
+  const pk=s.bb>0?L.cond(s.cpMin/s.bb,120/s.bb):null;
+  const wk=Math.min(.5,L.drops.length/40);
+  let p=pk!=null?.8*((1-wk)*pt+wk*pk)+.2*g.rate:.7*pt+.3*g.rate;const why=[];
+  if(E>0&&s.cpMin>2*E)why.push('already up for over twice its expected backup — likely fed by host / DG / alternate source');
+  if(src)why.push('Expected backup from '+src);
+  why.push(`RIF for ${dur(s.cpMin)}`);
+  if(prevNb){p=Math.max(p,.75);why.push(`gave < 2 h backup ${prevNb}× before`)}
+  if(pk!=null)why.push(`history: ${Math.round(pk*100)}% of sites that lasted this long dropped within the next 2 h`);
+  why.push(`${bucket(s)} group no-backup rate ${Math.round(g.rate*100)}%`);
+  if(s.state==='ON_DG'){p*=.3;why.push('CP without RIF: DG / alternate source is feeding the rectifier')}else if(s.state==='DG_IDLE'){why.push('DG installed but rectifier has no input (DG not running)')}else if(s.dgOk){p*=.4;why.push('operational DG lowers risk')}
+  p=Math.max(0,Math.min(.99,p));
+  s.pred={p,ttd,E,conf,cls:p>=.6?'LIKELY':p>=.35?'POSSIBLE':'HOLD',at:ttd!=null?new Date(S.asOf.getTime()+Math.max(ttd,0)*6e4):null,why:why.join('; ')};
+ }
+}
+const PC={LIKELY:['Likely down < 2 h','#e5484d'],POSSIBLE:['Possible','#f5a524'],HOLD:['Expected to hold','#00a651']};
+let prF='';
+function renderPredict(A){
+ const P=A.filter(s=>s.pred).sort((a,b)=>b.pred.p-a.pred.p||(a.pred.ttd??9e9)-(b.pred.ttd??9e9));
+ const c=k=>P.filter(s=>s.pred.cls===k).length;
+ $('#prK').innerHTML=[[c('LIKELY'),'Likely down within 2 h','#e5484d'],[c('POSSIBLE'),'Possible down within 2 h','#d97706'],[c('HOLD'),'Expected to hold','#00a651'],[P.filter(s=>(L.site[s.id]?.nb||0)>0).length,'Repeat no-backup sites on CP','#8e4ec6'],[L.drops.length,`Outage events learned (${L.days} day${L.days>1?'s':''})`,'#00463c']].map(([v,l,col])=>`<div style="background:${col}"><b>${fmt(v)}</b><span>${l}</span></div>`).join('');
+ $('#prNote').textContent=`${histState} Learned derate: ${L.derate?L.derate.toFixed(2)+' (median achieved ÷ rated, survival estimate over '+L.nDer+' drops and the sites still holding on battery)':'not enough drops yet — using rated BB'}. Sites on CP and still up are scored; sites already down are excluded.`;
+ $('#prChips').innerHTML=`<button class="${prF?'':'on'}" data-pf="">All (${P.length})</button>`+Object.keys(PC).map(k=>`<button class="${prF===k?'on':''}" data-pf="${k}"><span class="dot" style="background:${PC[k][1]};margin-right:6px"></span>${PC[k][0]} (${c(k)})</button>`).join('');
+ const rows=P.filter(s=>!prF||s.pred.cls===prF);EXP.pred=rows;
+ tbl('#prTbl',[{h:'Site',f:s=>`<b>${s.id}</b><br><span class="mut">${esc(s.grid)} · ${esc(s.cls||'')}</span>`},{h:'CO',f:s=>esc(s.co)},{h:'Prediction',f:s=>`<span class="pill" style="background:${PC[s.pred.cls][1]}">${PC[s.pred.cls][0]}</span>`},{h:'Chance ≤ 2 h',n:1,f:s=>`<span class="prob"><i style="width:${s.pred.p*100}%;background:${PC[s.pred.cls][1]}"></i></span><b>${Math.round(s.pred.p*100)}%</b>`},{h:'Predicted down at',n:1,f:s=>s.pred.at?(s.pred.ttd<=0?'<b style="color:#e5484d">Overdue</b>':hm(s.pred.at)):'–'},{h:'Expected backup',n:1,f:s=>s.pred.E!=null?Math.round(s.pred.E)+' min':'–'},{h:'On battery for',n:1,f:s=>dur(s.cpMin)},{h:'Battery',f:s=>esc(bucket(s))},{h:'DG',f:s=>s.dgSite?esc(s.dg||'Installed'):'Non-DG'},{h:'Confidence',f:s=>s.pred.conf},{h:'Why',f:s=>`<span class="mut">${esc(s.pred.why)}</span>`}],rows);
+ const G=Object.values(L.grp).sort((a,b)=>b.rate-a.rate);
+ $('#prGrp').innerHTML=`<thead><tr><th>Battery group</th><th class="n">CP events</th><th class="n">Evaluable</th><th class="n">Down &lt; 2 h</th><th class="n">No-backup rate</th><th class="n">Median backup when dropped</th></tr></thead><tbody>${G.map(g=>`<tr><td>${esc(g.b)}</td><td class="n">${g.n}</td><td class="n">${g.ev}</td><td class="n">${g.nb}</td><td class="n" style="${heat(g.rate,.6,'#e5484d')}">${Math.round(g.rate*100)}%</td><td class="n">${g.med!=null?Math.round(g.med)+' min':'–'}</td></tr>`).join('')}</tbody>`;
+}
+document.addEventListener('click',e=>{const b=e.target.closest('[data-pf]');if(b){prF=b.dataset.pf;render()}});
+
+async function initHistory(){
+ try{DB=await window.claude?.use?.('db')}catch(e){DB=null}
+ if(!DB){histState='History store not available in this view — learning from the loaded exports only.';render();return}
+ try{
+  const since=Date.now()-90*864e5;
+  const snap=await Promise.race([DB.collection('events').where('cpT','>=',since).get(),new Promise((_,no)=>setTimeout(()=>no(new Error('timeout')),10000))]);
+  if(snap.metadata?.fromCache&&!snap.docs.length){histState='History store offline — using loaded exports only.';render();return}
+  HIST=snap.docs.map(d=>d.data());histState=`History: ${HIST.length} saved CP events.`;
+  if(await loadSnapshot()){compute();prepMap();buildFilters();header();fileList()}
+  render();await saveEvents();await loadTrend();
+ }catch(e){histState='History store could not be read — using loaded exports only.';render()}
+}
+async function saveEvents(){
+ if(!DB||!S)return;const have=new Map(HIST.map(e=>[e.k,e]));let n=0;
+ try{for(const e of curEvents()){const o=have.get(e.k);
+   if(o&&!(e.ach!=null&&o.ach==null)&&!(e.maxUp!=null&&e.maxUp>=(o.maxUp||0)+10))continue;
+   const doc={...(o||{}),...e,maxUp:Math.max(o?.maxUp||0,e.maxUp||0)||null,ach:e.ach??o?.ach??null,sdT:e.sdT??o?.sdT??null};
+   await DB.doc('events/'+e.k).set(doc);have.set(e.k,doc);n++}
+  HIST=[...have.values()];histState=`History: ${HIST.length} saved CP events${n?` (${n} updated from this snapshot)`:''}.`;render();
+ }catch(err){histState=`History: ${HIST.length} saved CP events (read-only for you — only editors add new events).`;render()}
+}
+
+// ---------- CO & DG ----------
+function renderCO(base,A){
+ const nbk=s=>s.state==='DOWN_CP'&&s.ach!=null&&s.ach<120;
+ const cpN=A.filter(s=>s.rif&&!s.dgSite).length,cpD=A.filter(s=>s.rif&&s.dgSite).length,dnN=A.filter(s=>s.sdA&&!s.dgSite).length,dnD=A.filter(s=>s.sdA&&s.dgSite).length;
+ $('#coK').innerHTML=[[base.filter(s=>!s.dgSite).length+' / '+base.filter(s=>s.dgSite).length,'Sites Non-DG / DG','#00463c'],[cpN,'RIF · Non-DG sites','#c2410c'],[cpD,'RIF · DG sites (DG not feeding)','#a21caf'],[dnN,'Down · Non-DG','#e5484d'],[dnD,'Down · DG','#8e4ec6'],[A.filter(nbk).length,'No backup (< 2 h)','#be123c']].map(([v,l,col])=>`<div style="background:${col}"><b>${typeof v==='number'?fmt(v):v}</b><span>${l}</span></div>`).join('');
+ const gs=[...new Set(base.map(s=>s.grid))].filter(g=>g!=='—').sort();
+ const GR=gs.map(g=>{const a=A.filter(s=>s.grid===g);return{grid:g,sites:base.filter(s=>s.grid===g).length,cpN:a.filter(s=>s.rif&&!s.dgSite).length,cpD:a.filter(s=>s.rif&&s.dgSite).length,cpAll:a.filter(s=>s.cpX).length,down:a.filter(s=>s.sdA).length,dcp:a.filter(s=>s.state==='DOWN_CP').length,nb:a.filter(nbk).length}});EXP.gridcp=GR;
+ const mx=Math.max(1,...GR.map(r=>r.cpN+r.cpD));
+ $('#gridPair').innerHTML=GR.map(r=>`<div class="row click" data-grid="${esc(r.grid)}" style="cursor:pointer"><b>${esc(r.grid)}</b><div class="bl"><div class="ln"><i style="width:${100*r.cpN/mx}%;background:#f76b15"></i><i style="width:${100*r.cpD/mx}%;background:#0090c8;margin-left:-6px"></i><span>RIF <b>${r.cpN+r.cpD}</b> <span class="mut">(${r.cpN} Non-DG · ${r.cpD} DG · CP alarms ${r.cpAll})</span></span></div><div class="ln"><i style="width:${100*r.dcp/mx}%;background:#be123c"></i><i style="width:${100*(r.down-r.dcp)/mx}%;background:#ff8a8a;margin-left:-6px"></i><span>Down <b>${r.down}</b> <span class="mut">(${r.dcp} after RIF${r.nb?' · '+r.nb+' no-backup':''})</span></span></div></div></div>`).join('');
+ const cos=[...new Set(base.map(s=>s.co))].filter(c=>c!=='—');
+ const R=cos.map(co=>{const b=base.filter(s=>s.co===co),a=A.filter(s=>s.co===co);const gm={};b.forEach(s=>gm[s.grid]=(gm[s.grid]||0)+1);
+  return{co,grids:Object.entries(gm).sort((x,y)=>y[1]-x[1]).map(x=>x[0]).join(', '),sites:b.length,nd:b.filter(s=>!s.dgSite).length,dg:b.filter(s=>s.dgSite).length,cpN:a.filter(s=>s.rif&&!s.dgSite).length,cpD:a.filter(s=>s.rif&&s.dgSite).length,cpO:a.filter(s=>s.cpX&&!s.rif).length,dnN:a.filter(s=>s.sdA&&!s.dgSite).length,dnD:a.filter(s=>s.sdA&&s.dgSite).length,dcp:a.filter(s=>s.state==='DOWN_CP').length,nb:a.filter(nbk).length,pr:a.filter(s=>s.pred?.cls==='LIKELY').length,avail:b.length?100*(1-a.filter(s=>s.sdA).length/b.length):null}}).sort((x,y)=>(y.dnN+y.dnD)-(x.dnN+x.dnD)||(y.cpN+y.cpD)-(x.cpN+x.cpD));
+ EXP.co=R;
+ const H=(v,m,c)=>`<td class="n" style="${heat(v,m,c)}">${v||''}</td>`;
+ $('#coTbl').innerHTML=`<thead><tr><th>Cluster Owner</th><th>Grid(s)</th><th class="n">Sites</th><th class="n">Non-DG</th><th class="n">DG</th><th class="n">RIF · Non-DG</th><th class="n">RIF · DG</th><th class="n">CP, no RIF</th><th class="n">Down · Non-DG</th><th class="n">Down · DG</th><th class="n">Down after RIF</th><th class="n">No backup &lt; 2 h</th><th class="n">Predicted down</th><th class="n">Site avail.</th></tr></thead><tbody>${R.map(r=>`<tr class="click" data-co="${esc(r.co)}"><td><b>${esc(r.co)}</b></td><td class="mut">${esc(r.grids)}</td><td class="n">${r.sites}</td><td class="n">${r.nd}</td><td class="n">${r.dg}</td>${H(r.cpN,15,'#f76b15')}${H(r.cpD,5,'#a21caf')}${H(r.cpO,5,'#0090c8')}${H(r.dnN,3,'#e5484d')}${H(r.dnD,2,'#8e4ec6')}${H(r.dcp,3,'#be123c')}${H(r.nb,2,'#be123c')}${H(r.pr,3,'#e5484d')}<td class="n" style="font-weight:600;color:${r.avail<97?'#e5484d':'inherit'}">${r.avail!=null?r.avail.toFixed(2)+'%':'–'}</td></tr>`).join('')}</tbody>`;
+}
+document.addEventListener('click',e=>{const r=e.target.closest('tr[data-co]');if(r){F.co=r.dataset.co;$('#fCo').value=F.co;render()}});
+
+function renderFail(A){
+ const nb=A.filter(s=>s.state==='DOWN_CP'&&s.ach!=null&&s.ach<120).sort((a,b)=>a.ach-b.ach);
+ const dg=A.filter(s=>s.sdA&&s.dgSite).sort((a,b)=>b.score-a.score);EXP.nobk=nb;EXP.dgdown=dg;
+ const dcp=A.filter(s=>s.state==='DOWN_CP');
+ $('#flK').innerHTML=[[nb.length,'Down < 2 h after RIF (no backup)','#be123c'],[nb.filter(s=>s.ach<30).length,'Down < 30 min (battery dead / no BB)','#e5484d'],[dcp.length?Math.round(100*nb.length/dcp.length)+'%':'–','of power-loss downs gave no 2 h backup','#d9480f'],[dg.length,'DG sites down','#8e4ec6'],[dg.filter(s=>s.dgOk).length,'Operational DG yet down','#6e3ab0']].map(([v,l,col])=>`<div style="background:${col}"><b>${typeof v==='number'?fmt(v):v}</b><span>${l}</span></div>`).join('');
+ tbl('#nbTbl',[{h:'Site',f:s=>`<b>${s.id}</b>`},{h:'Grid',f:s=>esc(s.grid)},{h:'CO',f:s=>esc(s.co)},{h:'Class',f:s=>esc(s.cls||'–')},{h:'Battery',f:s=>esc(s.bbType||'–')+(s.liCap&&s.liCap!=='-'?' · '+esc(s.liCap)+' Ah':'')},{h:'RIF since',f:s=>tStr(s.cpA.t)},{h:'Site down',f:s=>tStr(s.sdA.t)},{h:'Backup achieved',n:1,f:s=>`<b style="color:#e5484d">${Math.round(s.ach)} min</b>`},{h:'Rated BB',n:1,f:s=>s.bb!=null?s.bb+' min':esc(s.bbRaw||'–')},{h:'BB aging',f:s=>esc(s.bbAge&&s.bbAge!=='-'?s.bbAge:'–')},{h:'Shortfall',n:1,f:s=>s.bb?Math.max(0,Math.round(s.bb-s.ach))+' min':'–'},{h:'DG',f:s=>s.dgSite?esc(s.dg||'Installed'):'Non-DG'},{h:'Action',f:s=>s.ach<30?'Battery likely dead / disconnected — urgent BB check; DG on every CP':'Battery health check and capacity test; raise Li-ion swap if confirmed'}],nb);
+ tbl('#dgTbl',[{h:'Site',f:s=>`<b>${s.id}</b>`},{h:'Grid',f:s=>esc(s.grid)},{h:'CO',f:s=>esc(s.co)},{h:'Class',f:s=>esc(s.cls||'–')},{h:'DG status',f:s=>esc(s.dg||(s.sdA.gen==='YES'?'Installed (alarm)':'–'))},{h:'Cause',f:s=>pill(s.state)+`<br><span class="mut">${esc(s.sdA.title||'')}</span>`},{h:'Down since',f:s=>tStr(s.sdA.t)},{h:'Down for',n:1,f:s=>dur(s.downMin)},{h:'CP since',f:s=>s.cpA?tStr(s.cpA.t):'–'},{h:'Contacts',f:s=>esc(s.ph||'–')},{h:'Action',f:s=>s.state!=='DOWN_CP'?'Non-power fault — check TX/RF/equipment':/non/i.test(s.dg||'')?'DG non-operational — expedite DG repair; arrange portable DG':'DG did not take load — check ATS, start battery, fuel'}],dg);
+}
+
+// ---------- render ----------
+function render(){
+ if(!S)return;
+ predictAll();const base=S.sites.filter(s=>s.onair&&passF(s));const A=S.al.filter(passF);
+ const n=Object.values(F).filter(Boolean).length;$('#fInfo').textContent=n?`${n} filter${n>1?'s':''} active · ${A.length} alarmed sites`:`${A.length} alarmed sites`;
+ renderKpis(A,base.length);renderGrid(base,A);renderActions(A);renderCP(A);renderDown(A);renderBB(S.sites.filter(passF),A);renderPredict(A);renderCO(S.sites.filter(s=>s.onair&&passF(s)),A);renderFail(A);renderAreas();drawMap();drawTrend();
+}
+function header(){const f=RAW.files||{};$('#asof').textContent=`Alarm snapshot as of ${S.asOf?S.asOf.toLocaleString('en-GB',{weekday:'short',day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit',hour12:false}):'–'} · ${fmt(S.sites.filter(s=>s.onair).length)} on-air sites · ${fmt(S.al.length)} alarmed`}
+
+// ---------- report ----------
+function reportText(all){
+ const pf=all?(()=>true):passF;const A=S.al.filter(pf),base=S.sites.filter(s=>s.onair&&pf(s));const R=gridRows(base,A).filter(r=>r.rif||r.cp||r.down);const c=k=>A.filter(s=>k.includes(s.state)).length;
+ const t=[`*C1/C6 Power NOC — ${S.asOf?S.asOf.toLocaleString('en-GB',{day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit',hour12:false}):''}*`,
+ `RIF active: ${A.filter(s=>s.rif).length} | CP alarms: ${A.filter(s=>s.cpX).length} (${A.filter(s=>s.cpX&&!s.rif).length} on DG) | On battery: ${c(['BEYOND','CRIT','HIGH','WATCH','BB_UNK'])} | At risk ≤60 min: ${c(['BEYOND','CRIT','HIGH'])}`,
+ `Sites down: ${A.filter(s=>s.sdA).length} (after RIF: ${c(['DOWN_CP'])}, non-power: ${c(['DOWN_OTHER'])}) | RIF/CP >24h site up: ${c(['LONG_CP'])}`,'',
+ '*Grid-wise*',...R.map(r=>`${r.grid}: RIF ${r.rif} | CP ${r.cp} | Risk ${r.risk} | Down ${r.down}${r.dcp?` (after RIF ${r.dcp})`:''}`),'',
+ `No-backup (down <2 h after RIF): ${A.filter(s=>s.state==='DOWN_CP'&&s.ach!=null&&s.ach<120).length} | DG sites down: ${A.filter(s=>s.sdA&&s.dgSite).length} | Predicted down <2 h: ${A.filter(s=>s.pred&&s.pred.cls==='LIKELY').length}`,'','*Predicted to go down next 2 h*',...A.filter(s=>s.pred&&s.pred.cls==='LIKELY').sort((a,b)=>b.pred.p-a.pred.p).slice(0,10).map((s,i)=>`${i+1}. ${s.id} (${s.grid}, CO ${s.co}) — ${Math.round(s.pred.p*100)}%${s.pred.at?' · ~'+hm(s.pred.at):''}`),'','*P1 actions*',...sortA(A).filter(s=>s.P==='P1').slice(0,15).map((s,i)=>`${i+1}. ${s.id} (${s.grid}, ${s.cls||'-'}) — ${ST[s.state].l}${s.rem!=null?`, ${Math.round(s.rem)} min left`:s.downMin!=null?`, down ${dur(s.downMin)}`:''} → ${ST[s.state].a}`)];
+ return t.join('\n')}
+$('#bReport').addEventListener('click',()=>{$('#repTxt').value=reportText(false);$('#repMsg').textContent='';$('#modal').classList.add('on');
+});
+$('#repClose').addEventListener('click',()=>$('#modal').classList.remove('on'));
+$('#repCopy').addEventListener('click',async()=>{try{await navigator.clipboard.writeText($('#repTxt').value);$('#repMsg').textContent='Copied'}catch(e){$('#repTxt').select();$('#repMsg').textContent='Press Ctrl+C to copy'}});
+
+// ---------- export ----------
+const XC={
+ grid:[['Grid','grid'],['Sub-region','sub'],['Sites','sites'],['RIF active','rif'],['CP alarms','cp'],['On battery','bb'],['At risk','risk'],['CP DG','dg'],['CP >24h','long'],['Down','down'],['Down CP','dcp'],['Down other','dot'],['P1','p1'],['Site availability %',r=>r.avail?.toFixed(2)]],
+ actions:null,cp:null,down:null,bbev:null,
+ gridcp:[['Grid','grid'],['Sites','sites'],['RIF Non-DG','cpN'],['RIF DG','cpD'],['CP alarms','cpAll'],['Down','down'],['Down after RIF','dcp'],['No backup <2h','nb']],co:[['Cluster Owner','co'],['Grids','grids'],['Sites','sites'],['Non-DG','nd'],['DG','dg'],['RIF Non-DG','cpN'],['RIF DG','cpD'],['CP no RIF','cpO'],['Down Non-DG','dnN'],['Down DG','dnD'],['Down after RIF','dcp'],['No backup <2h','nb'],['Predicted down <2h','pr'],['Site availability %',r=>r.avail?.toFixed(2)]],pred:[['Site','id'],['Grid','grid'],['CO','co'],['Class','cls'],['Prediction',s=>PC[s.pred.cls][0]],['Chance <=2h %',s=>Math.round(s.pred.p*100)],['Predicted down at',s=>s.pred.at?hm(s.pred.at):''],['Expected backup (min)',s=>s.pred.E!=null?Math.round(s.pred.E):''],['On CP (min)',s=>Math.round(s.cpMin)],['Battery',s=>bucket(s)],['DG',s=>s.dg||''],['Confidence',s=>s.pred.conf],['Why',s=>s.pred.why]],bbgrid:[['Grid','grid'],['DB sites','sites'],['Li-ion','li'],['AGM','agm'],['DC shared','dc'],['Avg rated Li (min)',r=>r.avg?Math.round(r.avg):''],['Li <120 min','low'],['0/dead','dead'],['On BB now','onbb'],['CP drops today','drops'],['Weak backups','under']]};
+const SITEX=[['Priority','P'],['Site','id'],['Device',s=>s.dev],['Grid','grid'],['Sub-region','sub'],['District','dist'],['Address','addr'],['Latitude','lat'],['Longitude','lon'],['Class','cls'],['BB aging','bbAge'],['State',s=>ST[s.state]?.l],['Power alarms','pwr'],['Down alarm',s=>s.sdA?.title||''],['Power fail since (RIF)',s=>s.cpA?tStr(s.cpA.t):''],['Power fail age (min)',s=>s.cpMin!=null?Math.round(s.cpMin):''],['Down since',s=>s.sdA?tStr(s.sdA.t):''],['Battery','bbType'],['Rated BB (min)',s=>s.bb??s.bbRaw],['Backup left (min)',s=>s.rem!=null?Math.round(s.rem):''],['Backup achieved (min)',s=>s.ach!=null?Math.round(s.ach):''],['Verdict','verd'],['DG status','dg'],['Dependent sites','depA'],['Cluster Owner','co'],['DG site',s=>s.dgSite?'DG':'Non-DG'],['Host/OMO',s=>s.omoA||s.omo],['Zone lead',s=>s.zl||s.tl],['Field contact','cp'],['Contact numbers','ph'],['Ticket','tk'],['Action',s=>ST[s.state]?.a]];
+const csvCell=v=>{v=v==null?'':String(v);return/[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v};
+let DL=null;(async()=>{try{DL=await window.claude?.use?.('downloads')}catch(e){DL=null}})();
+document.addEventListener('click',async e=>{const b=e.target.closest('[data-exp]');if(!b)return;const k=b.dataset.exp;const rows=EXP[k]||[];const cols=XC[k]||SITEX;
+ const csv=[cols.map(c=>c[0]).join(','),...rows.map(r=>cols.map(([,f])=>csvCell(typeof f==='function'?f(r):r[f])).join(','))].join('\n');
+ const name=`NOC_${k}_${S.asOf?`${S.asOf.getFullYear()}-${String(S.asOf.getMonth()+1).padStart(2,'0')}-${String(S.asOf.getDate()).padStart(2,'0')}`:'export'}.csv`;const old=b.textContent;
+ try{if(DL){await DL.save({filename:name,data:new Blob(['﻿'+csv],{type:'text/csv'})});b.textContent='Saved'}else{await navigator.clipboard.writeText(csv);b.textContent='CSV copied — paste into Excel'}}catch(err){try{await navigator.clipboard.writeText(csv);b.textContent='CSV copied — paste into Excel'}catch(e2){b.textContent='Export not available here'}}
+ setTimeout(()=>b.textContent=old,2500)});
+
+// ---------- upload ----------
+$('#bUpload').addEventListener('click',()=>{$('#file').click()});
+const drop=$('#drop');['dragover','dragenter'].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.add('over')}));['dragleave','drop'].forEach(ev=>drop.addEventListener(ev,()=>drop.classList.remove('over')));
+drop.addEventListener('drop',e=>{e.preventDefault();handle([...e.dataTransfer.files])});
+$('#file').addEventListener('change',e=>handle([...e.target.files]));
+let XLSXp=null;function loadX(){return XLSXp||(XLSXp=new Promise((ok,no)=>{const s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';s.onload=()=>ok(window.XLSX);s.onerror=no;document.head.appendChild(s)}))}
+async function handle(files){
+ const msg=$('#upMsg');msg.textContent='Reading '+files.length+' file(s)…';
+ try{const X=await loadX();const got={};let alarms=null;
+  for(const f of files){const wb=X.read(await f.arrayBuffer(),{type:'array'});const rows=X.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{defval:null,raw:true});if(!rows.length)continue;const c=Object.keys(rows[0]);
+   if(c.includes('Alarm title')){alarms=(alarms||[]).concat(rows);const ts=new Set(rows.map(r=>({cpA:'cp',rifA:'rif',sdA:'sd'})[ATYPE(String(r['Alarm title']||''))]));ts.forEach(t=>t&&(got[t]=f.name))}
+   else if(c.includes('Li-ion Installed (Yes / No)')||c.includes('Site ID')||c.includes('SiteID')){RAW.db=rows;got.db=f.name}
+   else if(c.includes('SiteClassification')||c.includes('Latitude')){RAW.onair=rows;got.onair=f.name}}
+  if(alarms){const ty=r=>({cpA:'cp',rifA:'rif',sdA:'sd'})[ATYPE(String(r['Alarm title']||''))]||'';const pres=new Set(alarms.map(ty));RAW.alarms=RAW.alarms.filter(r=>!pres.has(ty(r))).concat(alarms.filter(r=>ty(r)));if(got.cp)RAW.files.cp=got.cp;if(got.sd)RAW.files.sd=got.sd;if(got.rif)RAW.files.rif=got.rif}
+  Object.assign(RAW.files,Object.fromEntries(Object.entries(got).filter(([k])=>k==='db'||k==='onair')));
+  run();msg.textContent=`Loaded: ${Object.entries(got).map(([k,v])=>k.toUpperCase()+' ← '+v).join(' · ')||'no recognised data'}. ${alarms?'Replaced: '+['cp','rif','sd'].filter(k=>got[k]).map(k=>({cp:'CP',rif:'RIF',sd:'site down'})[k]).join(', ')+'. '+(['cp','rif','sd'].filter(k=>!got[k]).length?'Kept from previous load: '+['cp','rif','sd'].filter(k=>!got[k]).map(k=>({cp:'CP',rif:'RIF',sd:'site down'})[k]).join(', ')+'.':''):''}`;if(alarms){const r=await saveSnapshot();msg.textContent+=' '+r;}
+ }catch(err){msg.textContent='Could not read the file(s): '+err.message}
+}
+// ---------- shared latest snapshot + hourly trend ----------
+const AK=['Occur Time','Alarm title','Site','Grid','SubRegion','Device Name','Dependent Site Count','Generator Installed','OMO Name','Hub Type','Ticket Status','Ticket Number','Contactnumber','Contactnumber2'];
+const enc=v=>v instanceof Date?`${v.getFullYear()}-${String(v.getMonth()+1).padStart(2,'0')}-${String(v.getDate()).padStart(2,'0')} ${String(v.getHours()).padStart(2,'0')}:${String(v.getMinutes()).padStart(2,'0')}:${String(v.getSeconds()).padStart(2,'0')}`:v;
+async function saveSnapshot(){
+ if(!DB)return'Not saved for other viewers (storage unavailable here) — this upload lasts until the page is reloaded.';
+ try{const rows=RAW.alarms.map(r=>AK.map(k=>{let v=r[k];if(k==='Occur Time'){const d=pTime(v);v=d?enc(d):v}return v??null}));const n=Math.ceil(rows.length/150);
+  for(let i=0;i<n;i++)await DB.doc('snap/c'+i).set({rows:JSON.stringify(rows.slice(i*150,i*150+150))});
+  await DB.doc('snap/meta').set({asOf:S.asOf.getTime(),n,files:JSON.stringify({cp:RAW.files.cp,sd:RAW.files.sd,rif:RAW.files.rif}),at:Date.now()});
+  await saveTrend();await saveBrief();return'Saved — everyone opening the NOC now sees this hour.';
+ }catch(e){return'Could not save for other viewers (you need edit access) — this upload lasts until the page is reloaded.'}
+}
+async function saveBrief(){if(!DB||!S||!S.asOf)return;try{predictAll();const A=S.al,c=k=>A.filter(s=>k.includes(s.state)).length;
+ const lk=A.filter(s=>s.pred&&s.pred.cls==='LIKELY');
+ const d={asOf:S.asOf.getTime(),at:Date.now(),text:reportText(true),rif:A.filter(s=>s.rif).length,cp:A.filter(s=>s.cpX).length,down:A.filter(s=>s.sdA).length,dcp:c(['DOWN_CP']),risk:c(['BEYOND','CRIT','HIGH']),p1:A.filter(s=>s.P==='P1').length,
+  likely:JSON.stringify(lk.map(s=>({site:s.id,grid:s.grid,co:s.co,p:Math.round(s.pred.p*100),at:s.pred.at?s.pred.at.getTime():null,cpT:s.cpA.t.getTime()}))),
+  nobk:JSON.stringify(A.filter(s=>s.state==='DOWN_CP'&&s.ach!=null&&s.ach<120).map(s=>({site:s.id,grid:s.grid,co:s.co,ach:Math.round(s.ach),bb:s.bb})))};
+ await DB.doc('brief/latest').set(d);await DB.doc('brief/'+d.asOf).set(d)}catch(e){}}
+async function loadSnapshot(){
+ try{const m=await DB.doc('snap/meta').get();if(!m.exists)return false;const d=m.data();if(!S.asOf||d.asOf<=S.asOf.getTime())return false;
+  let rows=[];for(let i=0;i<d.n;i++){const c=await DB.doc('snap/c'+i).get();if(c.exists)rows=rows.concat(JSON.parse(c.data().rows))}
+  if(!rows.length)return false;RAW.alarms=rows.map(r=>Object.fromEntries(AK.map((k,i)=>[k,r[i]])));Object.assign(RAW.files,JSON.parse(d.files||'{}'));return true;
+ }catch(e){return false}
+}
+let TREND=[];
+function trendPoint(){const A=S.al,c=k=>A.filter(s=>k.includes(s.state)).length;const g={};for(const s of A){const o=g[s.grid]||(g[s.grid]=[0,0]);if(s.rif)o[0]++;if(s.sdA)o[1]++}
+ return{t:S.asOf.getTime(),cp:A.filter(s=>s.rif).length,down:A.filter(s=>s.sdA).length,dcp:c(['DOWN_CP']),risk:c(['BEYOND','CRIT','HIGH']),g:JSON.stringify(g)}}
+async function saveTrend(){if(!DB||!S.asOf)return;const p=trendPoint();try{await DB.doc('trend/'+p.t).set(p)}catch(e){}if(!TREND.some(x=>x.t===p.t))TREND.push(p);drawTrend()}
+async function loadTrend(){try{const snap=await DB.collection('trend').where('t','>=',Date.now()-3*864e5).get();TREND=snap.docs.map(d=>d.data());if(S.asOf&&!TREND.some(x=>x.t===S.asOf.getTime()))await saveTrend();}catch(e){}drawTrend()}
+function drawTrend(){
+ const svg=$('#trend');if(!svg||!S)return;const W=svg.clientWidth||300,H=150;
+ let P=TREND.slice();if(S.asOf&&!P.some(x=>x.t===S.asOf.getTime()))P.push(trendPoint());P.sort((a,b)=>a.t-b.t);
+ const last=P.length?P[P.length-1].t:0;P=P.filter(x=>x.t>=last-24*36e5);
+ const val=(x,k)=>{if(!F.grid)return k==='cp'?x.cp:x.down;const g=JSON.parse(x.g||'{}')[F.grid]||[0,0];return k==='cp'?g[0]:g[1]};
+ $('#trNote').textContent=(F.grid?F.grid+' · ':'All grids · ')+(P.length<2?'Builds automatically as you upload hourly exports (1 point so far).':`Last ${P.length} snapshots, ${hm(new Date(P[0].t))}–${hm(new Date(last))}`);
+ if(!P.length){svg.innerHTML='';return}
+ const t0=P[0].t,t1=Math.max(P[P.length-1].t,t0+36e5),mx=Math.max(1,...P.map(x=>val(x,'cp')));
+ const X=t=>36+(W-48)*(t-t0)/(t1-t0),Y=v=>H-22-(H-34)*v/mx;
+ const line=(k,c)=>`<polyline fill="none" stroke="${c}" stroke-width="2.5" stroke-linejoin="round" points="${P.map(x=>X(x.t)+','+Y(val(x,k))).join(' ')}"/>`+P.map(x=>`<circle cx="${X(x.t)}" cy="${Y(val(x,k))}" r="3" fill="${c}"/>`).join('')+`<text x="${X(P[P.length-1].t)}" y="${Y(val(P[P.length-1],k))-7}" font-size="12" font-weight="700" fill="${c}" text-anchor="end">${val(P[P.length-1],k)}</text>`;
+ svg.setAttribute('viewBox',`0 0 ${W} ${H}`);
+ svg.innerHTML=`<line x1="36" x2="${W-12}" y1="${H-22}" y2="${H-22}" stroke="currentColor" stroke-opacity=".2"/><text x="30" y="${Y(mx)+4}" font-size="11" text-anchor="end" fill="currentColor" opacity=".6">${mx}</text><text x="30" y="${H-18}" font-size="11" text-anchor="end" fill="currentColor" opacity=".6">0</text><text x="36" y="${H-4}" font-size="11" fill="currentColor" opacity=".6">${hm(new Date(t0))}</text><text x="${W-12}" y="${H-4}" font-size="11" text-anchor="end" fill="currentColor" opacity=".6">${hm(new Date(t1))}</text>${line('cp','#f76b15')}${line('down','#e5484d')}<text x="${W-12}" y="12" font-size="12" text-anchor="end"><tspan fill="#f76b15" font-weight="600">RIF active</tspan>  <tspan fill="#e5484d" font-weight="600">Sites down</tspan></text>`;
+}
+new ResizeObserver(()=>drawTrend()).observe($('#trend'));
+
+function fileList(){const f=RAW.files||{};const L=[['CP alarms (hourly)','cp'],['RIF alarms (hourly)','rif'],['Site-down alarms: CSL / Abis / Complete Site Down (hourly)','sd'],['On-air list — kept built in','onair'],['Site database — kept built in','db']];
+ $('#fileList').innerHTML=L.map(([l,k])=>`<div class="card"><div class="mut">${l}</div><b>${esc(f[k]||'—')}</b></div>`).join('')}
+
+let histInit=false;function run(){compute();prepMap();buildFilters();header();fileList();render();route();if(!histInit){histInit=true;initHistory()}else saveEvents()}
+(async()=>{try{const r=await fetch('data.json');const j=await r.json();RAW={onair:T(j.onair),db:T(j.db),alarms:T(j.alarms),files:j.files};run()}catch(e){$('#asof').textContent='Could not load the embedded data — use Data refresh to upload the exports.'}})();
+route();
+}
+</script>
+</body>
+</html>

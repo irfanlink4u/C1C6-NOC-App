@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">C1 C6 Power NOC</string>
+    <string name="title_activity_main">C1 C6 Power NOC</string>
+    <string name="package_name">pk.noc.c1c6</string>
+    <string name="custom_url_scheme">pk.noc.c1c6</string>
+</resources>

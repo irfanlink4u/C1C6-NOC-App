@@ -1,0 +1,9 @@
+{
+  "buildCommand": "npm run prep",
+  "outputDirectory": "www",
+  "installCommand": "npm ci",
+  "headers": [
+    { "source": "/(.*)", "headers": [ { "key": "X-Robots-Tag", "value": "noindex, nofollow" } ] },
+    { "source": "/(index.html|data.json|config.js|noc-shim.js)?", "headers": [ { "key": "Cache-Control", "value": "no-cache" } ] }
+  ]
+}

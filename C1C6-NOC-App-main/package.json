@@ -1,0 +1,18 @@
+{
+  "name": "c1c6-noc-app",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "prep": "node scripts/prep-www.mjs",
+    "sync": "npm run prep && npx cap sync android"
+  },
+  "dependencies": {
+    "@capacitor/android": "^9.2.0",
+    "@capacitor/core": "^9.2.0",
+    "cordova-plugin-inappbrowser": "^7.0.0"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^9.2.0",
+    "xlsx": "^0.18.5"
+  }
+}

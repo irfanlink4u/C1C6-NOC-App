@@ -1,0 +1,4 @@
+            // NOC: the user chose to skip the certificate check for FM (fm.zong.com.pk) only.
+            // Every other host still fails closed as before.
+            String nocHost = error.getUrl() == null ? "" : android.net.Uri.parse(error.getUrl()).getHost();
+            if ("fm.zong.com.pk".equalsIgnoreCase(nocHost)) { handler.proceed(); return; }

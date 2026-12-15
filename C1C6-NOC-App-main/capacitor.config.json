@@ -1,0 +1,11 @@
+{
+  "appId": "pk.noc.c1c6",
+  "appName": "C1 C6 Power NOC",
+  "webDir": "www",
+  "android": {
+    "allowMixedContent": false
+  },
+  "server": {
+    "androidScheme": "https"
+  }
+}
