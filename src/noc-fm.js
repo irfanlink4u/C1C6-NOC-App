@@ -64,7 +64,7 @@
      body=body.replace(/\\b1[6-9]\\d{11}\\b/g,function(m){var v=+m;return Math.abs(v-t.at)<lim?String(v+d):m})
        .replace(/\\b(\\d{4})-(\\d{2})-(\\d{2})([ T])(\\d{2}):(\\d{2}):(\\d{2})\\b/g,function(m,Y,M,D,sep,h,mi,se){var v=Date.UTC(+Y,+M-1,+D,+h,+mi,+se)-5*3600e3;return Math.abs(v-t.at)<lim?fmt(v+d,sep==='T'):m})}
    if(t.b64){var bs=atob(t.b64),ua=new Uint8Array(bs.length);for(var j=0;j<bs.length;j++)ua[j]=bs.charCodeAt(j);body=ua}
-   fetch(t.u,{method:t.m,headers:h,body:body,credentials:'include'}).then(function(r){
+   fetch(t.u,{method:t.m,headers:h,body:/^(GET|HEAD)$/i.test(t.m)?undefined:body,credentials:'include'}).then(function(r){
      if(!r.ok){window.__noc_r={err:'FM answered '+r.status+(r.status==401||r.status==403?' (login expired)':'')};return}
      return r.arrayBuffer().then(function(buf){var a=new Uint8Array(buf),s='';for(var i=0;i<a.length;i+=32768)s+=String.fromCharCode.apply(null,a.subarray(i,i+32768));
        window.__noc_r={ok:1,b64:btoa(s),type:r.headers.get('content-type')||''}})})
@@ -101,7 +101,7 @@
     ref.addEventListener('download', dl);
     ref.addEventListener('loadstart', dl);
     ref.addEventListener('loaderror', e => set('FM page failed to load: ' + (e && e.message || 'unknown error') + (e && e.sslerror != null ? ' (certificate problem ' + e.sslerror + ')' : '') + '. Check you are on the Zong network.'));
-    ref.addEventListener('exit', () => { ref = null; set('FM was closed, so auto-pull stopped. Tap FM login and sign in again. Next time use the green NOC button to leave FM.'); });
+    ref.addEventListener('exit', () => { ref = null; clearInterval(timer); set('FM was closed, so auto-pull stopped. Tap FM login and sign in again. Next time use the green NOC button to leave FM.'); });
     set('Log in to FM and type the captcha. ' + (getTpl() ? 'Then tap the green NOC button (top).' : 'One-time setup: open Alarm Query, set Active only, Alarm Category = Commercial Power Failure + Rectifier Input Failure + Site Down, Sub region = Central-1 + Central-6, then tap Export. After that, logging in is all you do.'));
     watchForTemplate();
   }
@@ -116,11 +116,11 @@
       const authed = String(await exec('!!(window.__noc||{}).auth')) === 'true';
       if (tpl && (!getTpl() || tpl.at > (getTpl().at || 0))) {
         localStorage.setItem(LS.tpl, JSON.stringify(tpl));
-        set('Export recorded with your filters. From now on just log in: the app pulls every 10 min by itself.'); setTimeout(() => { if (ref) ref.hide(); paint(); }, 4000);
-        localStorage.setItem(LS.auto, '1'); schedule(); pull();
+        set('Export recorded with your filters. From now on just log in: the app pulls every 10 min by itself.'); 
+        localStorage.setItem(LS.auto, '1'); schedule(); if (await pull() && ref) ref.hide(); paint();
         return;
       }
-      if (authed && getTpl()) { localStorage.setItem(LS.auto, '1'); set('FM logged in. Pulling now; auto-pull every 10 min.'); schedule(); await pull(); if (ref) ref.hide(); paint(); return; }
+      if (authed && getTpl()) { localStorage.setItem(LS.auto, '1'); set('FM logged in. Pulling now; auto-pull every 10 min.'); schedule(); if (await pull() && ref) ref.hide(); paint(); return; }
       } catch (e) { /* keep watching */ }
     }
   }
@@ -173,11 +173,12 @@
       const now = new Date();
       const name = `FM_auto_${now.toISOString().slice(0, 16).replace(/[-:T]/g, '')}.xlsx`;
       const file = new File([u8], name, { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
-      const input = document.getElementById('file'), dt = new DataTransfer(); dt.items.add(file);
-      input.files = dt.files; input.dispatchEvent(new Event('change', { bubbles: true }));
-      lastPull = now; set(`Last pull ${hm(now)} PKT. Next at ${hm(new Date(now.getTime() + EVERY))}.`);
+      if (typeof window.nocImportFM !== 'function') throw new Error('Dashboard importer unavailable');
+      await window.nocImportFM(file);
+      lastPull = now; set(`Last pull ${hm(now)} PKT. Next at ${hm(new Date(now.getTime() + EVERY))}.`); return true;
     } catch (e) {
       set('FM pull failed at ' + hm(new Date()) + ': ' + e.message + (/expired|401|403/.test(e.message) ? '. Tap FM login and sign in again.' : ''));
+    return false;
     } finally { busy = false; }
   }
 
