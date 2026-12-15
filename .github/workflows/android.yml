@@ -14,9 +14,18 @@ jobs:
         with: { node-version: 24 }
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 21 }
-      - uses: android-actions/setup-android@v3
-        with:
-          packages: 'platform-tools platforms;android-37'
+      - name: Install required Android SDK from available channels
+        env:
+          ANDROID_HOME: /usr/local/lib/android/sdk
+          ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
+        run: |
+          SDK="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          test -x "$SDK"
+          echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$ANDROID_HOME" >> "$GITHUB_ENV"
+          echo "$ANDROID_HOME/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+          "$SDK" --list --channel=3
+          "$SDK" --channel=3 "platform-tools" "platforms;android-37"
       - run: npm ci
       - run: npm run sync
       - name: Build APK (signed release if the signing secrets exist, otherwise debug)
