@@ -725,18 +725,20 @@ const drop=$('#drop');['dragover','dragenter'].forEach(ev=>drop.addEventListener
 drop.addEventListener('drop',e=>{e.preventDefault();handle([...e.dataTransfer.files])});
 $('#file').addEventListener('change',e=>handle([...e.target.files]));
 let XLSXp=null;function loadX(){return XLSXp||(XLSXp=new Promise((ok,no)=>{const s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';s.onload=()=>ok(window.XLSX);s.onerror=no;document.head.appendChild(s)}))}
-async function handle(files){
+async function handle(files, fullFM = false){
  const msg=$('#upMsg');msg.textContent='Reading '+files.length+' file(s)…';
  try{const X=await loadX();const got={};let alarms=null;
-  for(const f of files){const wb=X.read(await f.arrayBuffer(),{type:'array'});const rows=X.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{defval:null,raw:true});if(!rows.length)continue;const c=Object.keys(rows[0]);
+  for(const f of files){const wb=X.read(await f.arrayBuffer(),{type:'array'});const rows=X.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{defval:null,raw:true});const c=rows.length?Object.keys(rows[0]):(X.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{header:1})[0]||[]);if(!rows.length&&!(fullFM&&c.includes('Alarm title')))continue;
    if(c.includes('Alarm title')){alarms=(alarms||[]).concat(rows);const ts=new Set(rows.map(r=>({cpA:'cp',rifA:'rif',sdA:'sd'})[ATYPE(String(r['Alarm title']||''))]));ts.forEach(t=>t&&(got[t]=f.name))}
-   else if(c.includes('Li-ion Installed (Yes / No)')||c.includes('Site ID')||c.includes('SiteID')){RAW.db=rows;got.db=f.name}
+   else if(fullFM){throw new Error('FM export missing Alarm title column')}else if(c.includes('Li-ion Installed (Yes / No)')||c.includes('Site ID')||c.includes('SiteID')){RAW.db=rows;got.db=f.name}
    else if(c.includes('SiteClassification')||c.includes('Latitude')){RAW.onair=rows;got.onair=f.name}}
-  if(alarms){const ty=r=>({cpA:'cp',rifA:'rif',sdA:'sd'})[ATYPE(String(r['Alarm title']||''))]||'';const pres=new Set(alarms.map(ty));RAW.alarms=RAW.alarms.filter(r=>!pres.has(ty(r))).concat(alarms.filter(r=>ty(r)));if(got.cp)RAW.files.cp=got.cp;if(got.sd)RAW.files.sd=got.sd;if(got.rif)RAW.files.rif=got.rif}
+  if(fullFM&&!alarms)throw new Error('No recognised FM alarm sheet');if(alarms){const ty=r=>({cpA:'cp',rifA:'rif',sdA:'sd'})[ATYPE(String(r['Alarm title']||''))]||'';const pres=new Set(alarms.map(ty));RAW.alarms=(fullFM?[]:RAW.alarms.filter(r=>!pres.has(ty(r)))).concat(alarms.filter(r=>ty(r)));if(fullFM)for(const k of ['cp','rif','sd'])got[k]=files[0].name;if(got.cp)RAW.files.cp=got.cp;if(got.sd)RAW.files.sd=got.sd;if(got.rif)RAW.files.rif=got.rif}
   Object.assign(RAW.files,Object.fromEntries(Object.entries(got).filter(([k])=>k==='db'||k==='onair')));
   run();msg.textContent=`Loaded: ${Object.entries(got).map(([k,v])=>k.toUpperCase()+' ← '+v).join(' · ')||'no recognised data'}. ${alarms?'Replaced: '+['cp','rif','sd'].filter(k=>got[k]).map(k=>({cp:'CP',rif:'RIF',sd:'site down'})[k]).join(', ')+'. '+(['cp','rif','sd'].filter(k=>!got[k]).length?'Kept from previous load: '+['cp','rif','sd'].filter(k=>!got[k]).map(k=>({cp:'CP',rif:'RIF',sd:'site down'})[k]).join(', ')+'.':''):''}`;if(alarms){const r=await saveSnapshot();msg.textContent+=' '+r;}
- }catch(err){msg.textContent='Could not read the file(s): '+err.message}
+ return true;
+ }catch(err){msg.textContent='Could not read the file(s): '+err.message;if(fullFM)throw err;return false;}
 }
+window.nocImportFM = file => handle([file], true);
 // ---------- shared latest snapshot + hourly trend ----------
 const AK=['Occur Time','Alarm title','Site','Grid','SubRegion','Device Name','Dependent Site Count','Generator Installed','OMO Name','Hub Type','Ticket Status','Ticket Number','Contactnumber','Contactnumber2'];
 const enc=v=>v instanceof Date?`${v.getFullYear()}-${String(v.getMonth()+1).padStart(2,'0')}-${String(v.getDate()).padStart(2,'0')} ${String(v.getHours()).padStart(2,'0')}:${String(v.getMinutes()).padStart(2,'0')}:${String(v.getSeconds()).padStart(2,'0')}`:v;
